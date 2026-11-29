@@ -16,6 +16,12 @@ android {
         versionName "1.3.20"
         buildConfigField "String", "RC_TEST_KEY", "\"${rcProps.getProperty('revenuecat.testKey', '')}\""
         buildConfigField "String", "RC_GOOGLE_KEY", "\"${rcProps.getProperty('revenuecat.googleKey', '')}\""
+        // Facebook (Meta) app events, MetaEventsBridge. The app id is public (it is
+        // in every Facebook ad link); the client token comes from local.properties
+        // (facebook.clientToken, pasted by Anna). Without it the SDK can't start and
+        // nothing is sent.
+        resValue "string", "facebook_app_id", "1355045976615343"
+        resValue "string", "facebook_client_token", rcProps.getProperty('facebook.clientToken', '')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -94,6 +100,12 @@ dependencies {
     // Recording-minute packs (Notes page) through RevenueCat: the same SDK version
     // Happy Plants ships (Google Play Billing Library 8 underneath). BillingBridge.
     implementation 'com.revenuecat.purchases:purchases:10.28.0'
+    // Facebook (Meta) app events only: the Core part of the Facebook SDK, not
+    // Login or Share (sign-in with Facebook is Base44's, in the web page).
+    // Pinned, like OneSignal above: 19.0.1 is the newest release (GitHub tag
+    // sdk-version-19.0.1, checked Nov 29 2026), with the Play Billing 8 fix
+    // RevenueCat's billing needs.
+    implementation 'com.facebook.android:facebook-core:19.0.1'
     // WorkManager (already on the classpath via OneSignal) exposes Guava's ListenableFuture
     // in the ListenableWorker signatures, so javac needs it to compile a Worker subclass.
     // It is already present at runtime via com.google.guava:guava, so compileOnly keeps the
