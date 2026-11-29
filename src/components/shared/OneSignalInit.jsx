@@ -4,10 +4,14 @@ import { base44 } from '@/api/base44Client';
 import { ONBOARDING_STEPS, waitForStep } from '@/components/onboarding/onboardingGate';
 import { snoozeTask } from '@/components/utils/snoozeTask';
 import { answerRemindersHelping, HELPING_PARAM } from '@/components/shared/RemindersHelpingPopup';
+import { answerStillWant, STILL_WANT_PARAM, STILL_WANT_STEP } from '@/components/shared/StillWantPopup';
 
 // The same tap can reach here twice (the warm-start event, then the launch
 // notification read on a later mount): one answer per tap.
 let lastHelpingTap = { key: '', at: 0 };
+let lastStillTap = { key: '', at: 0 };
+// The day-7 question's buttons and what each one answers (stillWant).
+const STILL_ANSWERS = { still_keep: 'keep', still_shelve: 'back_burner', still_yes: 'still_high', still_no: 'not_high' };
 
 // Persist the OneSignal subscription/player ID to the user record so the
 // backend can deliver pushes by include_player_ids (per-device, reliable).
@@ -101,6 +105,30 @@ function handleNotificationData(data, navigate) {
     if (lastHelpingTap.key === key && Date.now() - lastHelpingTap.at < 60 * 1000) return;
     lastHelpingTap = { key, at: Date.now() };
     answerRemindersHelping(answer).then((ok) => { if (!ok) go(ask); });
+    return;
+  }
+  // The day-7 question (cronSmartTaskNudge, DAYS OF REMINDERS, STILL NOT
+  // DONE; Anna, Nov 29 2026): "Is this still high priority?" Yes / No, or "Still want to
+  // do this?" Keep reminding me / Back Burner. Its buttons answer it right
+  // here. A tap on the notification itself, or a phone that doesn't pass the
+  // button on, opens the same question as a popup (StillWantPopup); so does
+  // an answer that couldn't be saved. After a No the popup offers the Back
+  // Burner. The task's id comes as `task` (a `taskId` would make the phone
+  // treat the question as that task's reminder).
+  if (data.type === 'still_want') {
+    const id = String(data.task || '');
+    if (!id) return;
+    const go = (target) => { if (navigate) navigate(target); else window.location.href = target; };
+    const ask = `/Home?${STILL_WANT_PARAM}=${encodeURIComponent(id)}`;
+    const answer = STILL_ANSWERS[data.actionId] || '';
+    if (!answer) { go(ask); return; }
+    const key = `${answer}|${id}|${data.asked_at || ''}`;
+    if (lastStillTap.key === key && Date.now() - lastStillTap.at < 60 * 1000) return;
+    lastStillTap = { key, at: Date.now() };
+    answerStillWant(id, answer).then((r) => {
+      if (!r) { go(ask); return; }
+      if (answer === 'not_high' && r.offer_back_burner) go(`${ask}&${STILL_WANT_STEP}=shelve`);
+    });
     return;
   }
   const taskId = data.taskId || data.task_id;

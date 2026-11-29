@@ -67,6 +67,11 @@ export default function WidgetTaskSync({ user }) {
   // the dashboard can tell iPhone users apart once that app exists.
   const savedPlatform = user?.app_platform || '';
   const savedPlugins = Array.isArray(user?.phone_plugins) ? user.phone_plugins.join(',') : '';
+  // The day-7 question ("Still want to do this?" / "Is this still high
+  // priority?", cronSmartTaskNudge) is only sent to someone whose app can
+  // answer it. This copy can (OneSignalInit, StillWantPopup), on a phone
+  // that hands notification taps to it, so it says so once.
+  const stillWantReady = user?.still_want_ready === true;
   useEffect(() => {
     if (!userId || !window.Capacitor?.isNativePlatform?.()) return;
     let gone = false;
@@ -85,9 +90,11 @@ export default function WidgetTaskSync({ user }) {
       const platform = phonePlatform();
       if (platform !== 'web' && platform !== savedPlatform) patch.app_platform = platform;
       if (Object.keys(patch).length) base44.auth.updateMe(patch).catch(() => {});
+      // Its own save, so it can never take the build and plugin record down with it.
+      if (!stillWantReady && plugins.includes('NotifyBridge')) base44.auth.updateMe({ still_want_ready: true }).catch(() => {});
     }, 12000);
     return () => { gone = true; clearTimeout(t); };
-  }, [userId, savedBuild, savedPlugins, savedPlatform]);
+  }, [userId, savedBuild, savedPlugins, savedPlatform, stillWantReady]);
 
   // The reminder planner words an appointment's reminders around recording
   // notes only for people whose phone can record (app build 36+), so it has
