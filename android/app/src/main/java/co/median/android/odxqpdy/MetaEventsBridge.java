@@ -2,6 +2,8 @@ package co.median.android.odxqpdy;
 
 import android.app.Application;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.facebook.FacebookSdk;
@@ -64,8 +66,14 @@ public class MetaEventsBridge extends Plugin {
     }
 
     @PluginMethod
-    @SuppressWarnings("deprecation")
     public void start(PluginCall call) {
+        // On the main thread, where the SDK normally starts (FacebookInitProvider):
+        // it registers activity callbacks while starting.
+        new Handler(Looper.getMainLooper()).post(() -> startOnMain(call));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void startOnMain(PluginCall call) {
         JSObject ret = new JSObject();
         // No token in this build (the usual case): the one from the web app.
         // FacebookInitProvider tried at app start and stopped for lack of it;
