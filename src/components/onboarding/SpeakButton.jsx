@@ -48,7 +48,7 @@ export default function SpeakButton({ onText, field = '', disabled = false, clas
 
   const release = () => {
     clearTimeout(timerRef.current);
-    try { streamRef.current?.getTracks?.().forEach((t) => t.stop()); } catch (e) {}
+    try { streamRef.current?.getTracks?.().forEach((t) => t.stop()); } catch (e) { /* already stopped */ }
     streamRef.current = null;
     window.__microphoneActive = false;
   };
@@ -58,7 +58,7 @@ export default function SpeakButton({ onText, field = '', disabled = false, clas
     return () => {
       mounted.current = false;
       // The card moved on while it was listening: stop without using it.
-      try { if (recRef.current && recRef.current.state !== 'inactive') { recRef.current.onstop = null; recRef.current.stop(); } } catch (e) {}
+      try { if (recRef.current && recRef.current.state !== 'inactive') { recRef.current.onstop = null; recRef.current.stop(); } } catch (e) { /* already stopped */ }
       release();
     };
   }, []);
@@ -125,7 +125,7 @@ export default function SpeakButton({ onText, field = '', disabled = false, clas
     rec.start();
     setState('recording');
     log('start');
-    timerRef.current = setTimeout(() => { try { if (rec.state === 'recording') rec.stop(); } catch (e) {} }, MAX_SECONDS * 1000);
+    timerRef.current = setTimeout(() => { try { if (rec.state === 'recording') rec.stop(); } catch (e) { /* already stopped */ } }, MAX_SECONDS * 1000);
   };
 
   const stop = () => {
