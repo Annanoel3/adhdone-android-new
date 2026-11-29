@@ -175,6 +175,32 @@
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-7979856440890193~9036825914"/>
 
+        <!-- Facebook (Meta) app events (MetaEventsBridge). Everything the SDK would do on
+             its own is off here; the web app turns the install / app-open events and the
+             advertising ID on through MetaEvents.start() once the privacy policy names
+             Meta. Screen titles and screen layouts are never sent. -->
+        <meta-data
+            android:name="com.facebook.sdk.ApplicationId"
+            android:value="@string/facebook_app_id" />
+        <meta-data
+            android:name="com.facebook.sdk.ClientToken"
+            android:value="@string/facebook_client_token" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoInitEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogMetaDataEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogProductImprovementEnabled"
+            android:value="false" />
+
         <!-- Runs for every incoming push, app open or not. Drops a reminder push when an
              alarm on this phone already covers that task at that time (see PushFilter). -->
         <meta-data
