@@ -36,10 +36,12 @@ import java.util.Set;
  * manifest), and any event outside ALLOWED. Events carry no task, name, email
  * or anything typed.
  *
- * Needs the app's client token in android/local.properties
- * (facebook.clientToken, pasted by Anna; never in code). Without it the SDK
- * can't start, start() answers { ok: false, reason: "no_client_token" } and
- * nothing is sent.
+ * Needs the app's client token. The web app hands it to start({ clientToken })
+ * from the Base44 secret FACEBOOK_CLIENT_TOKEN (metaConfig function; Anna
+ * pastes it once, never in code), so this build doesn't have to carry it.
+ * (android/local.properties facebook.clientToken also works, built in.)
+ * Without either the SDK can't start, start() answers
+ * { ok: false, reason: "no_client_token" } and nothing is sent.
  */
 @CapacitorPlugin(name = "MetaEvents")
 public class MetaEventsBridge extends Plugin {
@@ -62,8 +64,21 @@ public class MetaEventsBridge extends Plugin {
     }
 
     @PluginMethod
+    @SuppressWarnings("deprecation")
     public void start(PluginCall call) {
         JSObject ret = new JSObject();
+        // No token in this build (the usual case): the one from the web app.
+        // FacebookInitProvider tried at app start and stopped for lack of it;
+        // with the token set first, starting again goes through.
+        String token = call.getString("clientToken", "");
+        if (!ready() && token != null && !token.trim().isEmpty()) {
+            try {
+                FacebookSdk.setClientToken(token.trim());
+                FacebookSdk.sdkInitialize(getContext().getApplicationContext());
+            } catch (Throwable t) {
+                Log.w(TAG, "MetaEvents: SDK did not start: " + t.getMessage());
+            }
+        }
         if (!ready()) {
             ret.put("ok", false);
             ret.put("reason", "no_client_token");
