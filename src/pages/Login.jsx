@@ -6,10 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LogIn, Mail, Lock, Loader2 } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
-import GoogleIcon from "@/components/GoogleIcon";
-import FacebookIcon from "@/components/FacebookIcon";
-import AppleSignInButton from "@/components/AppleSignIn";
-import { isIPhoneApp } from "@/lib/phonePlatform";
+import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
 
@@ -42,11 +39,6 @@ export default function Login() {
     }
   };
 
-  const handleGoogle = () => {
-    signupStep("google_tapped");
-    base44.auth.loginWithProvider("google", returnTo);
-  };
-
   return (
     <AuthLayout
       icon={LogIn}
@@ -64,36 +56,15 @@ export default function Login() {
         </>
       }
     >
-      <div className="space-y-3 mb-6">
-        <AppleSignInButton returnTo={returnTo} />
-        <Button
-          variant="outline"
-          className="w-full h-12 text-sm font-medium"
-          onClick={handleGoogle}
-        >
-          <GoogleIcon className="w-5 h-5 mr-2" />
-          Continue with Google
-        </Button>
-        {/* Not in the iPhone app: Facebook's page opens in Safari there and the
-            app never hears back, so the person stays signed out (Oct 30 2026). */}
-        {!isIPhoneApp() && (
-          <Button
-            variant="outline"
-            className="w-full h-12 text-sm font-medium"
-            onClick={() => { signupStep("facebook_tapped"); base44.auth.loginWithProvider("facebook", returnTo); }}
-          >
-            <FacebookIcon className="w-5 h-5 mr-2" />
-            Continue with Facebook
-          </Button>
-        )}
-      </div>
+      {/* Big Facebook / Google / Apple buttons first (Nov 29 2026). */}
+      <SocialSignInButtons returnTo={returnTo} mode="login" />
 
       <div className="relative mb-6">
         <div className="absolute inset-0 flex items-center">
           <div className="w-full border-t border-border" />
         </div>
         <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">or</span>
+          <span className="bg-card px-3 text-muted-foreground">or use email</span>
         </div>
       </div>
 
@@ -112,7 +83,8 @@ export default function Login() {
               id="email"
               type="email"
               autoComplete="email"
-              autoFocus
+              // No keyboard by itself (Nov 29 2026): on a phone it came up
+              // over the big buttons above before anything could be read.
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
