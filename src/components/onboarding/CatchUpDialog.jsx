@@ -65,12 +65,12 @@ const onListPage = () => {
 const recordingNow = () => {
   try { return !!window.__microphoneActive; } catch (e) { return false; }
 };
-// Resolves on the first action after it is called.
+// Resolves on the first action after it is called, with its name.
 function nextAction() {
   return new Promise((resolve) => {
-    const on = () => {
+    const on = (ev) => {
       ACTION_EVENTS.forEach((n) => window.removeEventListener(n, on));
-      resolve();
+      resolve(ev?.type || '');
     };
     ACTION_EVENTS.forEach((n) => window.addEventListener(n, on));
   });
@@ -127,11 +127,13 @@ export default function CatchUpDialog({ user }) {
       .catch(() => [])
       .then((rows) => {
         if (!mounted.current) return;
-        const finishedOne = !!rows?.length;
+        let finishedOne = !!rows?.length;
         // Its turn: after something they did (see ACTION_EVENTS), on Home or
         // Tasks, nothing else on screen (the name re-ask below, a tour, a
-        // question), and the user not typing or mid-tap.
+        // question), and the user not typing or mid-tap. The action itself
+        // can be their first check-off (then it opens "First one done").
         return acted
+          .then((what) => { if (what === 'task-done' || what === 'reminder-task-done') finishedOne = true; })
           .then(() => sleep(ACTION_SETTLE_MS))
           .then(() => turnOnList(() => !mounted.current || openRef.current))
           .then((ok) => {
