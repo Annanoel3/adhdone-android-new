@@ -16,6 +16,8 @@ import {
 
 // Asked once per app launch, not every time the user comes back to Home.
 let blockedThisLaunch = null;
+// The row's "shown" event: once per launch, however often Home is opened.
+let rowLoggedThisLaunch = false;
 
 // Someone who said no to notifications during setup is asked once more, in a
 // plain popup, the next time they open the app: never in the same sitting as
@@ -189,9 +191,11 @@ export default function NotificationsOffBanner({ theme, specialMode, user }) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [blocked]);
 
-  // Seen at all? One row per launch it shows on (ownerFirstDays can count it).
+  // Seen at all? One event per launch it shows on (ownerFirstDays can count it).
   useEffect(() => {
-    if (blocked) trackFire("notify_off_row", { props: { action: "shown" } });
+    if (!blocked || rowLoggedThisLaunch) return;
+    rowLoggedThisLaunch = true;
+    trackFire("notify_off_row", { props: { action: "shown" } });
   }, [blocked]);
 
   if (!blocked) return null;
