@@ -9,9 +9,13 @@
 // NOTHING until this file says so: every open, the app calls start() when
 // META_EVENTS_LIVE is true and stop() when it isn't.
 //
-// META_EVENTS_LIVE stays false until the privacy policy names Meta (Anna's
+// META_EVENTS_LIVE waited, false, until the privacy policy named Meta (Anna's
 // call, like the Anthropic one: data goes to a company only once the policy
-// says it does). Flipping it is a web change, no new phone build.
+// says it does). Turned on Nov 29 2026 together with the policy's Advertising
+// paragraph (src/pages/PrivacyPolicy.jsx), Anna: "you can add the privacy
+// policy line". Turning it off again is a web change, no new phone build: the
+// next open calls stop(). A phone app without the SDK (Android before build
+// 51, an older iPhone build) or without the client token sends nothing.
 //
 // What goes to Meta once it's on: the install and each app open (Meta's own
 // automatic events, with the phone's advertising ID, which Android and iPhone
@@ -20,7 +24,7 @@
 // facebook, apple or email), and "Complete tutorial" once when the welcome
 // is finished. Never a task, a name, an email, or anything typed. Screen titles
 // and screen layouts are switched off in the phone app itself.
-export const META_EVENTS_LIVE = false;
+export const META_EVENTS_LIVE = true;
 
 const REG_KEY = 'meta_registration_logged';
 const TUT_KEY = 'meta_tutorial_logged';
@@ -69,32 +73,46 @@ export function startMetaEvents() {
   return starting;
 }
 
+// Resolves true only when the phone's SDK took the event.
 export function metaEvent(name, params = {}) {
-  if (!META_EVENTS_LIVE) return;
-  startMetaEvents()
-    .then((ok) => { if (ok) return plugin()?.log?.({ name, params }); return undefined; })
-    .catch(() => { /* never in the way */ });
+  if (!META_EVENTS_LIVE) return Promise.resolve(false);
+  return startMetaEvents()
+    .then((ok) => (ok ? plugin()?.log?.({ name, params }) : null))
+    .then((r) => !!r?.ok)
+    .catch(() => false);
 }
 
-// A new account, the first time it's seen on this phone.
+const remember = (key, value) => {
+  try { localStorage.setItem(key, value); } catch (e) { /* may log again on a later open */ }
+};
+
+// A new account, the first time it's seen on this phone. Marked as sent only
+// once the SDK took it, so a phone on an older build (no SDK yet) that
+// updates within the two days still gets it counted.
+let regSending = false;
 export function metaRegistrationOnce(user) {
   try {
-    if (!META_EVENTS_LIVE || !user?.id) return;
+    if (!META_EVENTS_LIVE || !user?.id || regSending) return;
     const made = Date.parse(user.signed_up_at || user.created_date || '');
     if (!Number.isFinite(made) || Date.now() - made > NEW_ACCOUNT_MS) return;
     if (localStorage.getItem(REG_KEY) === user.id) return;
-    localStorage.setItem(REG_KEY, user.id);
     const method = localStorage.getItem(SIGNUP_METHOD_KEY) || '';
-    metaEvent('fb_mobile_complete_registration', method ? { fb_registration_method: method } : {});
+    regSending = true;
+    metaEvent('fb_mobile_complete_registration', method ? { fb_registration_method: method } : {})
+      .then((sent) => { if (sent) remember(REG_KEY, user.id); })
+      .finally(() => { regSending = false; });
   } catch (e) { /* never in the way */ }
 }
 
-// The welcome finished, once per phone.
+// The welcome finished, once per phone (marked only once the SDK took it).
+let tutSending = false;
 export function metaTutorialOnce() {
   try {
-    if (!META_EVENTS_LIVE) return;
+    if (!META_EVENTS_LIVE || tutSending) return;
     if (localStorage.getItem(TUT_KEY) === '1') return;
-    localStorage.setItem(TUT_KEY, '1');
-    metaEvent('fb_mobile_tutorial_completion', { fb_success: 1 });
+    tutSending = true;
+    metaEvent('fb_mobile_tutorial_completion', { fb_success: 1 })
+      .then((sent) => { if (sent) remember(TUT_KEY, '1'); })
+      .finally(() => { tutSending = false; });
   } catch (e) { /* never in the way */ }
 }
