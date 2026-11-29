@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { track, trackFire, setTrackedEmail, newSessionId } from '@/lib/appTrack';
 import { popupOnScreen } from '@/components/onboarding/onboardingSurface';
 import { linkSignupSteps } from '@/lib/signupTrack';
+import { metaRegistrationOnce } from '@/lib/metaEvents';
 
 // A return after this long away is a new visit (Anna, Nov 1 2026: opens were
 // logged only when the app started fresh, so a phone that kept ADHDone in the
@@ -28,6 +29,9 @@ export default function UsageTracker({ user }) {
       setTrackedEmail(user.email);
       // This phone's sign-up steps, tied to the account (src/lib/signupTrack.js).
       linkSignupSteps();
+      // Facebook's "Complete registration", once, for a new account (off while
+      // META_EVENTS_LIVE is false).
+      metaRegistrationOnce(user);
     }
   }, [user?.email]);
 
