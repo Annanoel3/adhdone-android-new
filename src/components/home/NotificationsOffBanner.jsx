@@ -3,7 +3,8 @@ import { BellOff, CalendarOff, AlarmClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { base44 } from "@/api/base44Client";
-import { ONBOARDING_STEPS, isStepDone, markStepDone } from "@/components/onboarding/onboardingGate";
+import { ONBOARDING_STEPS, isStepDone, markStepDone, waitForStep } from "@/components/onboarding/onboardingGate";
+import { trackFire } from "@/lib/appTrack";
 import { usePopupTurn } from "@/components/onboarding/onboardingSurface";
 import { alarmPermissionStatus, alarmSwitchesOff, refreshAlarms } from "@/components/utils/widgetBridge";
 import {
@@ -134,30 +135,64 @@ export default function NotificationsOffBanner({ theme, specialMode, user }) {
     try { localStorage.setItem(MISSED_SHOWN_KEY, String(Date.now())); } catch (e) { /* may show again */ }
   }, [missedShown]);
 
+  // THE ROW IN THE FIRST SITTING TOO (Nov 29 2026; Anna: "turn on
+  // notifications line is already supposed to be a thing"). Until then this
+  // looked once, when Home first appeared, and only if the welcome was
+  // already behind them. Home appears behind the welcome on a new account,
+  // so in that whole first sitting it never looked, and the welcome's last
+  // card ("Turn them on anytime at the top of Home") pointed at a row that
+  // wasn't there. Of the 17 newest accounts, 5 had notifications off, and
+  // most people never open the app a second time. Now it waits for the
+  // welcome to close (the step that has always released what comes after it)
+  // and looks then. The re-ask popup still never comes in the same sitting as
+  // their answer (reaskDue).
   useEffect(() => {
-    if (!window.Capacitor?.isNativePlatform?.()) return;
-    // During first run the app has not asked for permission yet (that comes
-    // after the Home tour), so there is nothing to report in that session.
-    if (!isStepDone(ONBOARDING_STEPS.homeTour)) return;
-    if (blockedThisLaunch !== null) {
-      if (blockedThisLaunch && reaskDue()) setReask(true);
-      return;
-    }
-
+    if (!window.Capacitor?.isNativePlatform?.()) return undefined;
     let cancelled = false;
-    pushIsBlocked()
-      .then((result) => {
-        blockedThisLaunch = result;
-        if (!cancelled) {
-          setBlocked(result);
-          if (result && reaskDue()) setReask(true);
-        }
-      })
-      .catch(() => {});
+    waitForStep(ONBOARDING_STEPS.homeTour).then(() => {
+      if (cancelled) return undefined;
+      if (blockedThisLaunch !== null) {
+        setBlocked(blockedThisLaunch === true);
+        if (blockedThisLaunch && reaskDue()) setReask(true);
+        return undefined;
+      }
+      return pushIsBlocked()
+        .then((result) => {
+          blockedThisLaunch = result;
+          if (!cancelled) {
+            setBlocked(result);
+            if (result && reaskDue()) setReask(true);
+          }
+        });
+    }).catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Turned on in the phone's settings and come back: the row goes away then,
+  // not on the next launch.
+  useEffect(() => {
+    if (!blocked) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      pushIsBlocked()
+        .then((result) => {
+          if (result === false) {
+            blockedThisLaunch = false;
+            setBlocked(false);
+          }
+        })
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [blocked]);
+
+  // Seen at all? One row per launch it shows on (ownerFirstDays can count it).
+  useEffect(() => {
+    if (blocked) trackFire("notify_off_row", { props: { action: "shown" } });
+  }, [blocked]);
 
   if (!blocked) return null;
 
@@ -170,6 +205,7 @@ export default function NotificationsOffBanner({ theme, specialMode, user }) {
   };
 
   const turnOn = async () => {
+    trackFire("notify_off_row", { props: { action: "turn_on", from: reask ? "reask" : missed ? "missed" : "row" } });
     if (reask) closeReask();
     setMissed(null);
     setWorking(true);
