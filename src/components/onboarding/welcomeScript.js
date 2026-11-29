@@ -17,7 +17,8 @@ import { phoneOs } from '@/lib/phonePlatform';
 // voice ("this app", "we") and never says "I'm Anna" again.
 //
 // Shape: the whole first sitting is one permission, a name, one task, one time,
-// then the alert-style question — under a minute. (The permission was fourth
+// any more tasks they want (from Nov 29 2026), then the alert-style question —
+// under a minute. (The permission was fourth
 // until Nov 22 2026; see the notifications beat.) It used to open with a bio
 // and a Places explainer before the first task, and most new people left
 // inside four minutes with nothing set up that could reach them.
@@ -113,6 +114,16 @@ const SCRIPT = [
     skip: (name, handle, about, task) => !task || saysWhen(task),
   },
   {
+    // MORE THAN ONE (Anna, Nov 29 2026: "Yes, we can ask for more than one
+    // task"). After the first task and its time, a box for anything else on
+    // their mind, as many as they like, then Done. Each one goes in the same
+    // way as typing it on Home (WelcomeChat, addMore). Not asked when they
+    // skipped the first task: there is nothing to add "else" to.
+    text: (name, handle, about, task, when) => `${when ? `Set for ${when}. ` : ''}Anything else on your mind? Add as many as you want.`,
+    input: 'more',
+    skip: (name, handle, about, task) => !task,
+  },
+  {
     // The closing line. Nothing that reaches them comes after this; the
     // about-you question waits for the second open.
     text: (name, handle, about, task, when, notify) =>
@@ -142,6 +153,7 @@ export function resumeScript({ hasTask = false, notifyAnswered = false } = {}) {
     pick((b) => b.input === 'notify'),
     pick((b) => b.input === 'task'),
     pick((b) => b.input === 'when'),
+    pick((b) => b.input === 'more'),
     pick((b) => b.final),
   ].map((beat) => {
     if (beat.input === 'task') {
