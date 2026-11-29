@@ -8,6 +8,7 @@ import PackageDescription
 //   BillingBridge  — packs of Record Notes minutes (RevenueCat / StoreKit)
 //   ContactPickerBridge — Apple's contact picker (a birthday's phone number)
 //   BackgroundCalendarSync — the phone's calendars read with the app closed (BGAppRefreshTask)
+//   MetaEventsBridge — Facebook (Meta) app events for the Facebook ads, off until the web app turns it on
 // The alarm and widget plugins (AlarmBridge, WidgetBridge) live in the app
 // target itself (ios/App/App), next to the App Intents the alarms need.
 // Same plugin names and methods as the Android app, so the web app does not
@@ -23,6 +24,9 @@ let package = Package(
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", "8.0.0"..<"9.0.0"),
         .package(url: "https://github.com/OneSignal/OneSignal-XCFramework.git", from: "5.2.0"),
         .package(url: "https://github.com/RevenueCat/purchases-ios-spm.git", from: "5.0.0"),
+        // Facebook's SDK, the Core part only (app events). Pinned: 19.0.1 is the
+        // newest release (tag v19.0.1, checked Nov 29 2026; iOS 15 or newer).
+        .package(url: "https://github.com/facebook/facebook-ios-sdk.git", exact: "19.0.1"),
         // The sign-in and the shared store the extensions read too (SharedSession, SharedStore).
         .package(name: "ADHDoneShared", path: "../ADHDoneShared")
     ],
@@ -33,6 +37,7 @@ let package = Package(
                 .product(name: "Capacitor", package: "capacitor-swift-pm"),
                 .product(name: "OneSignalFramework", package: "OneSignal-XCFramework"),
                 .product(name: "RevenueCat", package: "purchases-ios-spm"),
+                .product(name: "FacebookCore", package: "facebook-ios-sdk"),
                 .product(name: "ADHDoneShared", package: "ADHDoneShared")
             ],
             path: "Sources/ADHDoneNative",
