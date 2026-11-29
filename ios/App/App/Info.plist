@@ -113,6 +113,26 @@
 	<string>$(RC_APPLE_KEY)</string>
 	<key>ADHDoneAppStoreId</key>
 	<string>$(ADHDONE_APP_STORE_ID)</string>
+	<!-- Facebook (Meta) app events (ADHDoneNative MetaEventsBridge). The app id is
+	     public; the client token is filled in by the Codemagic build from its
+	     FACEBOOK_CLIENT_TOKEN variable (codemagic.yaml). Everything the SDK would
+	     do on its own is off: the web app turns the install / app-open events and
+	     the advertising ID on through MetaEvents.start() once the privacy policy
+	     names Meta (src/lib/metaEvents.js). Screen titles and layouts: never. -->
+	<key>FacebookAppID</key>
+	<string>1355045976615343</string>
+	<key>FacebookClientToken</key>
+	<string>$(FACEBOOK_CLIENT_TOKEN)</string>
+	<key>FacebookDisplayName</key>
+	<string>ADHDone</string>
+	<key>FacebookAutoLogAppEventsEnabled</key>
+	<false/>
+	<key>FacebookAdvertiserIDCollectionEnabled</key>
+	<false/>
+	<key>FBSDKAutoLogMetaDataEnabled</key>
+	<false/>
+	<key>FBSDKAutoLogProductImprovementEnabled</key>
+	<false/>
 	<!-- Google Mobile Ads needs an app id at launch or it stops the app. ADHDone's
 	     own iOS app in AdMob (app 3513826797, made Nov 3 2026, AdMob account
 	     annabairdballew@gmail.com); its interstitial unit is IOS_AD_UNIT_ID in
