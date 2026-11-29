@@ -76,6 +76,16 @@ export default function PrivacyPolicy() {
                 how Google uses data in ads <ExternalLink className="w-3 h-3" />
               </a>.
             </p>
+            {/* Meta app events (src/lib/metaEvents.js, META_EVENTS_LIVE).
+                Anna approved this wording Nov 29 2026; the events are on only
+                because this says so. */}
+            <P>ADHDone advertises on Facebook and Instagram. To see which ads lead to people using the app, the phone app tells Meta when it's installed and opened, when an account is made (and whether with Google, Facebook, Apple or email), and when setup is finished, along with your phone's advertising ID. ADHDone never sends Meta your tasks, notes, recordings, name or email. You can reset or turn off the advertising ID in your phone's settings.</P>
+            <p className="text-xs text-gray-500 mt-2">
+              See{' '}
+              <a href="https://www.facebook.com/privacy/policy" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline inline-flex items-center gap-0.5">
+                Meta's privacy policy <ExternalLink className="w-3 h-3" />
+              </a>.
+            </p>
           </Section>
 
           <Section title="What We Collect">
@@ -117,7 +127,7 @@ export default function PrivacyPolicy() {
             <P>We do not sell your data. We only share it in these cases:</P>
             <List items={[
               ...(isIPhoneApp() ? [] : ["With accountability partners — when you connect with someone, they can see your shared check-ins and messages"]),
-              "With service providers that run the app — cloud hosting (Base44), push notifications (OneSignal), AI processing (OpenAI, which reads the task text, recordings and notes you ask the app to understand, plan reminders for, or transcribe), ads (Google AdMob), and purchases (" + (isIPhoneApp() ? "RevenueCat, the App Store" : "RevenueCat, Google Play, the App Store") + ")",
+              "With service providers that run the app — cloud hosting (Base44), push notifications (OneSignal), AI processing (OpenAI, which reads the task text, recordings and notes you ask the app to understand, plan reminders for, or transcribe), ads (Google AdMob), measuring our Facebook and Instagram ads (Meta, as described under Advertising), and purchases (" + (isIPhoneApp() ? "RevenueCat, the App Store" : "RevenueCat, Google Play, the App Store") + ")",
               // Nov 6 2026: the OpenAI account shares API inputs and outputs with
               // OpenAI (its complimentary-token program), so this must be said.
               // Support Space and Record Notes run on a separate project that is
