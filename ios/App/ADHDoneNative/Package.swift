@@ -24,9 +24,12 @@ let package = Package(
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", "8.0.0"..<"9.0.0"),
         .package(url: "https://github.com/OneSignal/OneSignal-XCFramework.git", from: "5.2.0"),
         .package(url: "https://github.com/RevenueCat/purchases-ios-spm.git", from: "5.0.0"),
-        // Facebook's SDK, the Core part only (app events). Pinned: 19.0.1 is the
-        // newest release (tag v19.0.1, checked Nov 29 2026; iOS 15 or newer).
-        .package(url: "https://github.com/facebook/facebook-ios-sdk.git", exact: "19.0.1"),
+        // Facebook's SDK, the Core part only (app events). Pinned to 18.0.3, not
+        // the newest (19.0.1): 19.x ships built with Swift 6.4, whose interface
+        // files the Xcode on the compile check can't read ("Expected type" in
+        // FBAEMKit, runs #39-#44, Nov 29 2026). 18.0.3 is built with Swift 6.2.3.
+        // Same calls (Settings, ApplicationDelegate.initializeSDK, AppEvents).
+        .package(url: "https://github.com/facebook/facebook-ios-sdk.git", exact: "18.0.3"),
         // The sign-in and the shared store the extensions read too (SharedSession, SharedStore).
         .package(name: "ADHDoneShared", path: "../ADHDoneShared")
     ],
