@@ -87,10 +87,15 @@ public class MetaEventsBridge: CAPPlugin, CAPBridgedPlugin {
         }
         var parameters: [AppEvents.ParameterName: Any] = [:]
         for (key, value) in call.getObject("params") ?? [:] {
-            if let number = value as? NSNumber {
-                parameters[AppEvents.ParameterName(key)] = number
-            } else if let text = value as? String {
-                parameters[AppEvents.ParameterName(key)] = String(text.prefix(40))
+            let paramName = AppEvents.ParameterName(key)
+            if let text = value as? String {
+                parameters[paramName] = String(text.prefix(40))
+            } else if let whole = value as? Int {
+                parameters[paramName] = NSNumber(value: whole)
+            } else if let real = value as? Double {
+                parameters[paramName] = NSNumber(value: real)
+            } else if let number = value as? NSNumber {
+                parameters[paramName] = number
             }
         }
         DispatchQueue.main.async {
