@@ -1,4 +1,4 @@
-import { base44 } from '@/api/base44Client';
+import { appParams } from '@/lib/app-params';
 import { trackFire } from '@/lib/appTrack';
 
 // SIGN-UP STEPS (Anna, Nov 29 2026: "Sign up tracking sounds good"). Before
@@ -31,12 +31,21 @@ export function signupStep(step, detail = '') {
   try {
     const anon = signupAnonId();
     if (!anon) return;
-    Promise.resolve(base44.functions.invoke('logSignupStep', {
-      step,
-      anon,
-      detail: detail ? String(detail).slice(0, 160) : '',
-      page: typeof window !== 'undefined' ? window.location.pathname : '',
-    })).catch(() => {});
+    // A plain request that survives the page changing (keepalive): the Google
+    // and Facebook buttons, and a verified code, leave this page right away.
+    // Same address the app uses for every function (base44Client: base44.app).
+    const url = `${appParams.serverUrl || 'https://base44.app'}/api/apps/${appParams.appId}/functions/logSignupStep`;
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        step,
+        anon,
+        detail: detail ? String(detail).slice(0, 160) : '',
+        page: typeof window !== 'undefined' ? window.location.pathname : '',
+      }),
+      keepalive: true,
+    }).catch(() => {});
   } catch (e) {
     // Intentionally silent.
   }
