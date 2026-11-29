@@ -18,9 +18,12 @@ import FBSDKCoreKit
 /// answer (App Tracking Transparency, asked before ads, src/lib/admob.js) by
 /// itself. Events carry no task, name, email or anything typed.
 ///
-/// Needs FacebookClientToken in Info.plist, filled in by the Codemagic build
-/// from its FACEBOOK_CLIENT_TOKEN variable (Anna pastes it there). Without it,
-/// start() answers { ok: false, reason: "no_client_token" } and nothing is sent.
+/// Needs the app's client token. The web app hands it to start({ clientToken })
+/// from the Base44 secret FACEBOOK_CLIENT_TOKEN (metaConfig function; Anna
+/// pastes it once), so no build has to carry it. (FacebookClientToken in
+/// Info.plist, from Codemagic's FACEBOOK_CLIENT_TOKEN, also works.) Without
+/// either, start() answers { ok: false, reason: "no_client_token" } and nothing
+/// is sent.
 ///
 /// Its presence also tells the sign-in pages that this build keeps Facebook's
 /// sign-in page inside the app (capacitor.config.ts), so they can offer
@@ -44,17 +47,22 @@ public class MetaEventsBridge: CAPPlugin, CAPBridgedPlugin {
     private static let everStartedKey = "adhdone_meta_events_started_once"
     private static var started = false
 
-    private func hasClientToken() -> Bool {
+    private func plistClientToken() -> String {
         let token = (Bundle.main.object(forInfoDictionaryKey: "FacebookClientToken") as? String) ?? ""
-        return !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     @objc func start(_ call: CAPPluginCall) {
-        guard hasClientToken() else {
+        let given = (call.getString("clientToken") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let fromPlist = plistClientToken()
+        // "$(...)" is a build setting nothing filled in.
+        let plistUsable = !fromPlist.isEmpty && !fromPlist.hasPrefix("$(")
+        guard plistUsable || !given.isEmpty else {
             call.resolve(["ok": false, "reason": "no_client_token"])
             return
         }
         DispatchQueue.main.async {
+            if !plistUsable { Settings.shared.clientToken = given }
             Settings.shared.isAdvertiserIDCollectionEnabled = true
             Settings.shared.isAutoLogAppEventsEnabled = true
             ApplicationDelegate.shared.initializeSDK()
