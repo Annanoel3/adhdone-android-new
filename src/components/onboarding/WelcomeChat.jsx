@@ -14,6 +14,8 @@ import { enqueueCapture } from '@/lib/pendingCaptures';
 import { firstUseSeen, markFirstUseSeen } from './FirstUseDialog';
 import { ONBOARDING_STEPS, isStepDone, markStepDone } from './onboardingGate';
 import { onThisPhone } from '@/lib/phonePlatform';
+import { Check } from 'lucide-react';
+import SpeakButton, { addHeard, cleanSpokenName } from './SpeakButton';
 
 // The "this is what a reminder looks like" push: booked once per account, a
 // few minutes after the first task goes in, through the same reminder pipe
@@ -152,6 +154,8 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
   const [handle, setHandle] = useState('');
   const [about, setAbout] = useState('');
   const [task, setTask] = useState('');
+  // The ones added on the "Anything else on your mind?" card, in order.
+  const [moreAdded, setMoreAdded] = useState([]);
   // How they answered "when should it remind you?" (the spoken form), and
   // the notifications question ('allowed' / 'declined').
   const [when, setWhen] = useState('');
@@ -423,6 +427,28 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
     trackFire('welcome_task_offer', { props: { action: 'declined' } });
     advance();
   };
+  // "Anything else on your mind?" (Anna, Nov 29 2026). Each one goes in on
+  // its own, the moment Add it is tapped, the same way as typing it on Home:
+  // parsed, saved, its time read from its own words or planned by Smart
+  // Reminders. None of them books the "this is what a reminder looks like"
+  // push (that is the first task's, captureTask) and none waits for a "when?".
+  const addMore = () => {
+    const value = draft.trim();
+    if (!value) return false;
+    enqueueCapture({ text: value });
+    setMoreAdded((list) => [...list, value]);
+    setDraft('');
+    trackFire('welcome_more_task', { props: { action: 'added', count: moreAdded.length + 1 } });
+    return true;
+  };
+  // Done: something still in the box goes in too (typed, never tapped Add it).
+  const finishMore = () => {
+    const leftOver = !!draft.trim();
+    if (leftOver) addMore();
+    trackFire('welcome_more_task', { props: { action: 'done', count: moreAdded.length + (leftOver ? 1 : 0) } });
+    advance();
+  };
+
   const taskCardUp = beat?.input === 'task' && !skippedNow;
   useEffect(() => {
     if (taskCardUp) trackFire('welcome_task_offer', { props: { action: 'shown' } });
@@ -517,16 +543,23 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
             {parts.sub && <p className="text-sm leading-relaxed text-muted-foreground">{rich(parts.sub)}</p>}
           </div>
 
+          {/* Every box has the microphone beside it (Anna, Nov 29 2026:
+              "Add the talk instead of type to all parts of onboarding").
+              What it hears lands in the box; Send or Add it is still theirs
+              to tap. */}
           {beat.input === 'name' && !beat.skippable && (
             <div className="space-y-2">
-              <Input
-                autoFocus={typeReady}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && submitName()}
-                placeholder="Your name"
-                className="h-11"
-              />
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  autoFocus={typeReady}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && submitName()}
+                  placeholder="Your name"
+                  className="h-11 flex-1 min-w-0"
+                />
+                <SpeakButton field="name" onText={(heard) => setDraft(cleanSpokenName(heard))} />
+              </div>
               <Button onClick={submitName} disabled={!draft.trim()} className="w-full h-11 text-base">Send</Button>
             </div>
           )}
@@ -535,14 +568,17 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
               Send, laid out like the task question that follows it. */}
           {beat.input === 'name' && beat.skippable && (
             <div className="space-y-2">
-              <Input
-                autoFocus={typeReady}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && submitName()}
-                placeholder="Your name"
-                className="h-11"
-              />
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  autoFocus={typeReady}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && submitName()}
+                  placeholder="Your name"
+                  className="h-11 flex-1 min-w-0"
+                />
+                <SpeakButton field="name" onText={(heard) => setDraft(cleanSpokenName(heard))} />
+              </div>
               <div className="flex gap-2">
                 <Button onClick={submitName} disabled={!draft.trim()} className="flex-1 h-11 text-base">Send</Button>
                 <Button variant="ghost" onClick={skipName} className="h-11">Skip</Button>
@@ -559,8 +595,9 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="A sentence or two — whatever feels relevant."
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button onClick={submitAbout} disabled={!draft.trim()} className="flex-1 h-11 text-base">Send</Button>
+                <SpeakButton field="about" onText={(heard) => setDraft((d) => addHeard(d, heard))} />
                 <Button variant="ghost" onClick={() => answer()} className="h-11">Skip</Button>
               </div>
             </div>
@@ -571,7 +608,7 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
               cover Skip. */}
           {beat.input === 'task' && (
             <div className="space-y-3">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -579,9 +616,43 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
                   placeholder="Like: call the pharmacy"
                   className="h-11 flex-1 min-w-0"
                 />
+                <SpeakButton field="task" onText={(heard) => setDraft((d) => addHeard(d, heard))} />
                 <Button onClick={submitTask} disabled={!draft.trim()} className="h-11 text-base shrink-0">Add it</Button>
               </div>
               <Button variant="ghost" onClick={declineTaskOffers} className="w-full">Skip</Button>
+            </div>
+          )}
+
+          {/* Anything else: the same box and microphone, as many times as
+              they like, each one listed as it goes in, then Done. No
+              keyboard by itself, same as the task card (it would cover
+              Done). */}
+          {beat.input === 'more' && (
+            <div className="space-y-3">
+              {moreAdded.length > 0 && (
+                <ul className="space-y-1">
+                  {moreAdded.map((t, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm">
+                      <Check className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />
+                      <span className="min-w-0 break-words">{t}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addMore()}
+                  placeholder={moreAdded.length ? 'Another one' : 'Like: text the landlord back'}
+                  className="h-11 flex-1 min-w-0"
+                />
+                <SpeakButton field="more" onText={(heard) => setDraft((d) => addHeard(d, heard))} />
+                <Button onClick={addMore} disabled={!draft.trim()} className="h-11 text-base shrink-0">Add it</Button>
+              </div>
+              <Button variant={moreAdded.length ? 'default' : 'ghost'} onClick={finishMore} className="w-full h-11 text-base">
+                {moreAdded.length ? 'Done' : "That's it for now"}
+              </Button>
             </div>
           )}
 
