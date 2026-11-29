@@ -8,6 +8,7 @@ import WelcomeChat from './WelcomeChat';
 import { resumeScript } from './welcomeScript';
 import CATCH_UP_SCRIPT, { CATCH_UP_ABOUT_ONLY_SCRIPT } from './catchUpScript';
 import { aiConsentPending, AI_CONSENT_EVENT } from './AiConsentDialog';
+import { metaTutorialOnce } from '@/lib/metaEvents';
 
 // The very first thing a new user sees — a few cards, one question each, that
 // collect a name, a first task and its time, and ask for notifications. (A
