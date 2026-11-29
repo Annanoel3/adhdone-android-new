@@ -70,6 +70,9 @@ workflows:
         script: |
           plutil -replace RCAppleApiKey -string "${RC_APPLE_KEY:-}" ios/App/App/Info.plist
           plutil -replace ADHDoneAppStoreId -string "${ADHDONE_APP_STORE_ID:-}" ios/App/App/Info.plist
+          # Facebook (Meta) app events: the client token, from the "adhdone" group
+          # once it exists (Nov 29 2026). Empty: the app sends nothing to Meta.
+          plutil -replace FacebookClientToken -string "${FACEBOOK_CLIENT_TOKEN:-}" ios/App/App/Info.plist
       - name: Build number
         script: |
           cd ios/App
