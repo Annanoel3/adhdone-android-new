@@ -45,9 +45,12 @@ function nextLocalTime(tz: string, minOfDay: number): string {
 // phone account that finished the welcome chat and still has nothing in
 // about_me 44 hours on — either the question was shown and skipped (the app
 // writes onboarding_catchup_done to the account the moment it appears) or it
-// never came up because they never opened the app again. Someone who IS
-// coming back and simply hasn't had the question yet (another popup had the
-// open) is left to the app. Booked for midday their time (4 hours after
+// never came up because they never opened the app again. Since Nov 29 2026
+// also someone who IS coming back and still hasn't had the question: the app
+// now asks it only after they add or finish something on a later open
+// (CatchUpDialog), so a person who opens and looks but never does anything is
+// never asked there (Anna, Nov 29 2026: "Yes. Agree"). Until then they were
+// left to the app. Booked for midday their time (4 hours after
 // their quiet hours end) through schedulePush, so the send ledger keeps it
 // 20 minutes clear of their reminders and lets a real reminder take its slot.
 // 44 hours: day 3, never day 2, which already has the "Ready when you are"
@@ -93,8 +96,7 @@ async function sendAboutMeNudges(base44: any, preview = false) {
     if (Number.isFinite(unreachable) && !(Number.isFinite(lastSeen) && lastSeen > unreachable) && !pushesBack) continue;
     const shown = flags.includes('onboarding_catchup_done');
     const cameBack = Number.isFinite(lastSeen) && lastSeen - signedUp > FIRST_SITTING_MS;
-    const why = shown ? 'skipped the question' : !cameBack ? 'never opened the app again' : '';
-    if (!why) continue;                                  // coming back; the app will ask
+    const why = shown ? 'skipped the question' : !cameBack ? 'never opened the app again' : 'came back, never asked';
     const tz = u.timezone || 'America/Chicago';
     const sendAtISO = nextLocalTime(tz, (resolveQuietHours(u).endMin + 240) % (24 * 60));
     if (preview) { out.push({ email: u.email, why, hoursOld: Math.round(age / HOUR_MS), sendAtISO, tz }); continue; }
