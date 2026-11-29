@@ -644,7 +644,7 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addMore()}
-                  placeholder={moreAdded.length ? 'Another one' : 'Like: text the landlord back'}
+                  placeholder={moreAdded.length ? 'Another one' : 'Like: pay the water bill'}
                   className="h-11 flex-1 min-w-0"
                 />
                 <SpeakButton field="more" onText={(heard) => setDraft((d) => addHeard(d, heard))} />
