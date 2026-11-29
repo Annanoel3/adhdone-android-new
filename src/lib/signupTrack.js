@@ -27,7 +27,15 @@ export function signupAnonId() {
   }
 }
 
+// Which way they signed up, for Meta's "Complete registration" (metaEvents.js).
+const METHOD_OF = { google_tapped: 'google', facebook_tapped: 'facebook', apple_tapped: 'apple', email_submitted: 'email' };
+
 export function signupStep(step, detail = '') {
+  try {
+    if (METHOD_OF[step]) localStorage.setItem('adhd_signup_method', METHOD_OF[step]);
+  } catch (e) {
+    // Intentionally silent.
+  }
   try {
     const anon = signupAnonId();
     if (!anon) return;
