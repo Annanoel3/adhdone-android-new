@@ -206,6 +206,10 @@
       "type": "object",
       "description": "Task id \u2192 a short fingerprint of what the smart-nudge planner read on that task (and its steps) when it last made this person's plan. A task that no longer matches has changed since, however it was changed, so the plan is redone."
     },
+    "still_want_ready": {
+      "type": "boolean",
+      "description": "True once this person has opened a copy of the app that can answer Smart Reminders' day-7 question (\"Still want to do this?\" / \"Is this still high priority?\": the notification's buttons in OneSignalInit, the StillWantPopup, the stillWant function) on a phone that hands notification taps to it. Set once by WidgetTaskSync. cronSmartTaskNudge only sends the question to someone with this on, so nobody gets buttons that do nothing."
+    },
     "notes_can_record": {
       "type": "boolean",
       "description": "Recorded notes: true once this person has opened an app build that can record (36+). The reminder planner only words an appointment's reminders around recording notes for them."
