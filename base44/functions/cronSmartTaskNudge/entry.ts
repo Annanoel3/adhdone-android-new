@@ -1,3 +1,4 @@
+// Nov 29 2026: DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts; REMINDED_DAYS_LIVE, STILL_WANT_LIVE). Anna: "Yes on the fix for a billion notifications ... on day 3, it becomes one reminder a day until day 7 when it asks if they still want it. Make sure this doesnt accidentally apply to something someone wanted to do long term. .. on day 7, it can ask to go to back burner"; "Marked urgent makes sense. Id want someone to have something urgent in their face"; "High should be treated differently too. On day 3, high priority turns into 2 reminders a day and on day 7 they get asked if its still high priority. If they say yes, continue with 2 a day. If they say no, go down to 1 a day or ask them to put on back burner."; and "Idk if pressing later or snooze should bring things back on normal reminders. I actually think it should maybe always follow the rules we just set until the task is checked off or put on the back burner.. or deleted." Per task: Smart Reminders about it on 2 of their days and still not done (whatever was pressed on them) = at most ONE Smart Reminder about it a day from then on, TWO for a high-priority task, checked when planning and again right before a send, and the planner is told (a fact on the task's line; the brief is unchanged, no version bump). Six such days behind it, one of that day's goes out as a question instead, a regular notification with two buttons: "Is this still high priority?" Yes / No for a high-priority task (No = medium priority and one a day, with the Back Burner offered), "Still want to do this?" Keep reminding me / Back Burner for any other. Asked once per task, and only on a phone whose app can answer it (User.still_want_ready; the stillWant function records the answer). It stays that way until the task is done, parked or deleted; an edit or a step checked off starts the count over; Later, a snooze or any other press does not. Left alone entirely: urgent tasks, repeating tasks, goal steps, tasks with their own reminder wish, and any task while its date is ahead or today. Times they set, rhythms, snoozes they pick, events and birthdays are not Smart Reminders and are untouched. An owner replay can leave it out with { "reminded_rule": false } and try it with { "reminded_days": { "<task id>": ["YYYY-MM-DD", ...] } }; helping_preview lists each task's count.
 // Nov 27 2026 (midday): ANNA'S RULE ON COMBINING (MEDS_APART_LIVE). Anna: "You already know meds shouldnt be bundled with chores. We have had this conversation in the past" (on Claude, her own planner had put vitamins and the litter box in one reminder, and three tasks in one before bed). Her rule, said as her rule in the planner's facts like her rule on waiting: medication, pills and vitamins included, never goes in the same reminder as a chore; only things that truly go together are combined, very different things never, three in one should be rare. The brief is unchanged, no version bump. An owner replay can leave it out with { "meds_rule": false } to compare.
 // Nov 27 2026: PUSHES BACK. A phone that signed itself up for pushes again (its background check, OneSignal "subscribed") ends the day's rest that followed a "not subscribed" answer, without waiting for an app open.
 // Nov 25 2026 (night): A DAILY CEILING AFTER THREE DAYS AWAY (shared/awayCeiling.ts). Anna: "Fix", to "I can add a daily ceiling for people who haven't opened the app in a few days. That would cut reminders" (one person, away since Nov 19, had 11 Smart Reminders and 5 other notifications that day). No sign of them for 3 days (the week-away pause's signs) = at most 6 Smart Reminders in their day, checked before planning and right before each send, and the planner is told how many are left (AWAY N DAYS, a fact line; the brief is unchanged, no version bump). Times they set, events, birthdays, the week-away heads-up and pause, and how anything rings are untouched. Later that night: ONE A DAY FOR SOMEONE NOT BACK SINCE THEIR FIRST DAY (same file) and THE LAST 7 DAYS (WEEK_LINE_LIVE); the bundled shared/claudeAi.ts holds Claude for everyone off (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE) and goes straight to OpenAI once the Claude credit runs out (CREDITS GONE).
@@ -93,6 +94,7 @@ import { lean } from '../../shared/aiCost.ts';
 import { setAiPerson, setAiTest, aiServe } from '../../shared/aiPerson.ts';
 import { testGate } from '../../shared/testBudget.ts';
 import { awayCeiling as awayCeilingOf, awayDays, smartSentOn } from '../../shared/awayCeiling.ts';
+import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
 
 // lean (shared/aiCost.ts) counts tokens per feature and marks the brief as
 // the part of the request OpenAI keeps and reuses (Anna, Nov 22 2026:
@@ -209,6 +211,29 @@ const WEEK_LINE_LIVE = true;
 // from a chore is the planner's reading. Off: the facts read as before,
 // character for character.
 const MEDS_APART_LIVE = true;
+// DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts has the rule and
+// her words; Anna, Nov 29 2026). What led to it: under PLANNER V2 a task put
+// off on 3 days lost its one-mention-a-day cap (point 4 above), and since Nov
+// 18 silence on a regular notification reads as "saw it, put it off, bring
+// it back". Nothing was left to stop one task getting several Smart
+// Reminders a day, day after day, without getting done. On: a task with 2
+// reminded days behind it (Smart Reminders went out, still not done, whatever
+// was pressed on them) gets at most one Smart Reminder a day, or two when it
+// is high priority (the planning filter, the send loop's check, and a fact
+// on its line), until it is done, edited or parked. Urgent tasks are never
+// held. Off: nothing is counted, held or said, and the planner is shown the
+// same text as before, character for character.
+const REMINDED_DAYS_LIVE = true;
+// The day-7 question, in place of one of that day's reminders: "Is this
+// still high priority?" (Yes / No) for a high-priority task, "Still want to
+// do this?" (Keep reminding me / Back Burner) for any other. Only ever sent
+// to someone whose app has told the server it can answer it
+// (User.still_want_ready, set by the app once it carries the buttons'
+// handler and the popup; the stillWant function records the answer), so
+// nobody gets buttons that do nothing. Off: day 7 is one more held day.
+const STILL_WANT_LIVE = true;
+const STILL_WANT_TITLE = 'Still want to do this?';
+const STILL_HIGH_TITLE = 'Is this still high priority?';
 // "passed" rows kept under V2: one per task per day.
 const PASSED_MAX_V2 = 150;
 // A planned nudge held (by the spacing rules or the morning summary) this
@@ -450,9 +475,16 @@ Deno.serve(aiServe(async (req) => {
         .filter((t: any) => !(utcMs(t?.created_date) > nowMs))
         .map((t: any) => {
           const doneMs = utcMs(t?.completed_at || t?.updated_date);
+          // DAYS OF REMINDERS, STILL NOT DONE: days counted since that moment,
+          // and a question asked since, hadn't happened yet.
+          const asOfDay = new Date(nowMs).toISOString().slice(0, 10);
+          const runThen = t?.reminded_run && Array.isArray(t.reminded_run.days)
+            ? { ...t.reminded_run, days: t.reminded_run.days.filter((d: any) => typeof d === 'string' && d < asOfDay) }
+            : t?.reminded_run;
+          const askThen = utcMs(t?.still_want?.asked_at) > nowMs ? null : t?.still_want;
           return t?.status === 'completed' && doneMs > nowMs
-            ? { ...t, status: 'active', completed_at: null, put_off_days: [], ease_plan: null }
-            : { ...t, put_off_days: (t.put_off_days || []).filter((d: string) => d <= new Date(nowMs).toISOString().slice(0, 10)) };
+            ? { ...t, status: 'active', completed_at: null, put_off_days: [], ease_plan: null, reminded_run: null, still_want: null }
+            : { ...t, put_off_days: (t.put_off_days || []).filter((d: string) => d <= asOfDay), reminded_run: runThen, still_want: askThen };
         });
       if (taskOverrides) allTasks = allTasks.map((t: any) => (t?.id && taskOverrides[t.id] && typeof taskOverrides[t.id] === 'object' ? { ...t, ...taskOverrides[t.id] } : t));
     }
@@ -517,6 +549,19 @@ Deno.serve(aiServe(async (req) => {
       if (task.parent_task_id) {
         if (!subtasksByParent[task.parent_task_id]) subtasksByParent[task.parent_task_id] = [];
         subtasksByParent[task.parent_task_id].push(task);
+      }
+    }
+
+    // REPLAY: { reminded_days: { "<task id>": ["YYYY-MM-DD", ...] } } plans
+    // as if those were that task's reminded days (DAYS OF REMINDERS, STILL
+    // NOT DONE, shared/remindedDays.ts), to try the rule on a real moment for
+    // free.
+    if (replay && body?.reminded_days && typeof body.reminded_days === 'object') {
+      for (const [id, list] of Object.entries(body.reminded_days)) {
+        const t = taskById.get(String(id));
+        if (!t || !Array.isArray(list)) continue;
+        const days = (list as any[]).filter((d) => typeof d === 'string').sort();
+        t.reminded_run = { days, print: editPrint(t, subtasksByParent[t.id] || []), through: days[days.length - 1] || '', at: new Date(nowMs).toISOString() };
       }
     }
 
@@ -647,6 +692,26 @@ Deno.serve(aiServe(async (req) => {
       return choiceRows.get(String(who || '').toLowerCase()) || [];
     };
 
+    // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): a task moved
+    // to the Back Burner starts over when it comes back. Parking it sets its
+    // priority to low and bringing it back restores it (onTaskUpdate), so the
+    // task would read as unchanged and return straight to one a day. Its
+    // counted days are cleared here once, while it is parked.
+    if (REMINDED_DAYS_LIVE && !onlyEmail && !previewOnly) {
+      for (const t of allTasks) {
+        if (!t?.id || !t.silenced || t.status !== 'active') continue;
+        const run = readRun(t);
+        if (!run || !run.days.length) continue;
+        const cleared = { ...run, days: [], at: now.toISOString() };
+        try {
+          await base44.asServiceRole.entities.Task.update(t.id, { reminded_run: cleared });
+          t.reminded_run = cleared;
+        } catch (e: any) {
+          console.error('[SMART NUDGE] Could not clear the reminded days of a parked task:', e?.message || e);
+        }
+      }
+    }
+
     for (const email of Object.keys(tasksByUser)) {
       const user = userMap[email];
       if (!user) continue;
@@ -691,6 +756,16 @@ Deno.serve(aiServe(async (req) => {
             ? silentPutOffDays(tasksByUser[email] || [], plainSends(scheduleP, logP), dayOfP, dayOfP(nowMs))
               .map((x) => ({ task_id: x.task.id, title: String(x.task.title || '').slice(0, 60), had: x.had, adds: x.adds }))
             : [],
+          // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): every
+          // open task with a count kept, and where it stands today (nothing
+          // written).
+          reminded_days: (tasksByUser[email] || []).filter((t: any) => readRun(t)).map((t: any) => ({
+            task_id: t.id,
+            title: String(t.title || '').slice(0, 60),
+            ...remindedState(t, subtasksByParent[t.id] || [], { todayStr: dayOfP(nowMs), dayOf: dayOfP, dateMs: taskDateMs(t) }),
+            kept: readRun(t),
+          })),
+          can_be_asked_still_want: STILL_WANT_LIVE && user.still_want_ready === true,
           note: 'Preview only: nothing was saved or sent.',
         });
         continue;
@@ -867,6 +942,36 @@ Deno.serve(aiServe(async (req) => {
             console.log(`[SMART NUDGE] ${email}: "${x.task.title}" got plain Smart Reminders and stayed open on ${x.adds.join(', ')}: put off on ${x.days.length} day(s)${fields.ease_plan ? `, now on the eased plan (${fields.ease_plan.plan})` : ''}`);
           } catch (e: any) {
             console.error(`[SMART NUDGE] Could not record silent put-offs for ${email}:`, e?.message || e);
+          }
+        }
+      }
+
+      // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts; Anna, Nov 29
+      // 2026): each of their days that is over is judged once, for every
+      // open task that has a snapshot (taken when its first Smart Reminder
+      // went out). A day a Smart Reminder about it went out, and it is still
+      // open, is a reminded day, whatever was pressed on the reminder. An
+      // edit or a step checked off since the snapshot starts the count over.
+      // Nothing is written when nothing changed; a write that fails is tried
+      // again next run.
+      if (REMINDED_DAYS_LIVE && usesBrief(email) && !onlyEmail && !previewOnly) {
+        const sendsByTask = smartSendsByTask(schedule, sentLog);
+        for (const t of pool) {
+          const had = readRun(t);
+          if (!had) continue;
+          const sendDays = [...new Set((sendsByTask.get(t.id) || []).map((ms: number) => dayOf(ms)))];
+          const dateMs = taskDateMs(t);
+          const judged = judgeRun(t, subtasksByParent[t.id] || [], sendDays, todayStr, Number.isFinite(dateMs) ? dayOf(dateMs) : '', now.toISOString());
+          if (!judged) continue;
+          if (judged.print === had.print && judged.days.join() === had.days.join()) continue;
+          try {
+            await base44.asServiceRole.entities.Task.update(t.id, { reminded_run: judged });
+            t.reminded_run = judged;
+            console.log(`[SMART NUDGE] ${email}: "${t.title}" ${judged.days.length
+              ? `has had Smart Reminders on ${judged.days.length} day(s) and still isn't done${judged.days.length >= REMINDED_CAP_AFTER ? `, so ${dailyCap(t)} a day from here` : ''}`
+              : 'was edited, or a step of it was checked off: its reminded days start over'}`);
+          } catch (e: any) {
+            console.error(`[SMART NUDGE] Could not record reminded days for ${email}:`, e?.message || e);
           }
         }
       }
@@ -1523,6 +1628,20 @@ Deno.serve(aiServe(async (req) => {
           waitedRule: (WAITED_RULE_LIVE || useCandidate) && plannerV2 && useBrief,
           // ANNA'S RULE ON COMBINING (MEDS_APART_LIVE, top of file).
           medsApart: MEDS_APART_LIVE && useBrief && !(replay && body?.meds_rule === false),
+          // DAYS OF REMINDERS, STILL NOT DONE (REMINDED_DAYS_LIVE, top of file).
+          remindedRule: REMINDED_DAYS_LIVE && useBrief && !(replay && body?.reminded_rule === false),
+          stillWantAsk: STILL_WANT_LIVE && user.still_want_ready === true,
+          // How many Smart Reminders went out about each task today, from
+          // the sent log (it has each one even when a re-plan left it out of
+          // the plan, and the day-7 question, which is one of the day's).
+          sentTodayCount: (() => {
+            const counts = new Map<string, number>();
+            for (const l of sentLog) {
+              if (!l || l.skip || !l.task_id || dayOf(utcMs(l.at)) !== todayStr) continue;
+              counts.set(String(l.task_id), (counts.get(String(l.task_id)) || 0) + 1);
+            }
+            return counts;
+          })(),
           // What it held back at its earlier looks (PLANNER V2, 3).
           passedBefore: plannerV2 && Array.isArray(user.smart_nudge_passed) ? user.smart_nudge_passed : [],
           dryRun,
@@ -1890,6 +2009,30 @@ Deno.serve(aiServe(async (req) => {
           console.log(`[SMART NUDGE] Last look: "${entry.title}" for ${email} not sent (${lastLookSkip} since the run started)`);
           continue;
         }
+        // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts; Anna, Nov
+        // 29 2026): two reminded days behind this task = ONE Smart Reminder
+        // about it a day (two when it is high priority), whatever the plan
+        // says and whatever they pressed. Read off the copy just fetched, so
+        // an edit made a minute ago already lifts it. Today's have gone out
+        // (the day-7 question is one of them): this one isn't sent. The
+        // ledger is asked too (another run may have sent since this one read
+        // the log); a failed read never holds a reminder.
+        const heldTask = REMINDED_DAYS_LIVE && useBrief && entry.type !== 'roundup' && entry.task_id
+          ? (nowCopies[referencedIds.indexOf(entry.task_id)] || nudgedTask) : null;
+        const heldNow = heldTask ? remindedState(heldTask, subtasksByParent[heldTask.id] || [], { todayStr, dayOf, dateMs: taskDateMs(heldTask) }) : null;
+        if (heldNow?.capped) {
+          const inLog = [...sentLog, ...newLog].filter((l: any) => l?.task_id === entry.task_id && !l?.skip && dayOf(utcMs(l.at)) === todayStr).length;
+          const wentToday = Math.max(inLog, heldNow.askedToday ? 1 : 0,
+            inLog >= heldNow.cap ? 0 : await taskSentTodayInLedger(base44, email, entry.task_id, dayOf, todayStr, nowMs));
+          if (wentToday >= heldNow.cap) {
+            entry.sent = true;
+            entry.sent_at = now.toISOString();
+            entry.skipped_reason = 'reminded_cap';
+            newLog.push({ k: entryKey(entry), at: entry.sent_at, skip: 'reminded_cap' });
+            console.log(`[SMART NUDGE] "${entry.title}" for ${email} not sent: this task has had Smart Reminders on ${heldNow.days} days without getting done, so it gets ${heldNow.cap} a day, and today's went out`);
+            continue;
+          }
+        }
         // A DAILY CEILING AFTER THREE DAYS AWAY (above): other runs may have
         // sent since this run read the log (the ledger has every Smart
         // Reminder the moment it goes).
@@ -1910,6 +2053,64 @@ Deno.serve(aiServe(async (req) => {
           newLog.push({ k: entryKey(entry), at: entry.sent_at, skip: 'one_a_day' });
           console.log(`[SMART NUDGE] "${entry.title}" for ${email} not sent: one a day, today's already went out`);
           break;
+        }
+        // DAY 7 (same rule): six reminded days behind it and never asked,
+        // so this one goes out as the question instead of the planner's
+        // words, at the moment the planner picked: a regular notification
+        // (never an alarm), "Is this still high priority?" Yes / No for a
+        // high-priority task, "Still want to do this?" Keep reminding me /
+        // Back Burner for any other. Only for a nudge about this one task,
+        // and only on a phone whose app can answer it. Recorded on the task
+        // BEFORE it goes, so a save that fails can never ask twice; undone if
+        // the push doesn't go. If it can't be recorded, the planner's
+        // reminder goes out as usual.
+        if (heldNow?.capped && heldNow.askDue && heldNow.ask && heldTask && STILL_WANT_LIVE && user.still_want_ready === true && referencedIds.length === 1) {
+          const askedIso = now.toISOString();
+          const askTitle = heldNow.ask === 'still_high' ? STILL_HIGH_TITLE : STILL_WANT_TITLE;
+          let marked = false;
+          try {
+            await base44.asServiceRole.entities.Task.update(heldTask.id, { still_want: { asked_at: askedIso, kind: heldNow.ask } });
+            marked = true;
+          } catch (e: any) {
+            console.error(`[SMART NUDGE] Could not record the "${askTitle}" question for ${email}, sending the reminder instead:`, e?.message || e);
+          }
+          if (marked) {
+            const asked = await sendStillWantPush(email, heldTask, heldNow.ask, askedIso);
+            if (asked && asked !== UNSUBSCRIBED) {
+              // In the send ledger, which is where the planner's list of the
+              // day's notifications comes from, it reads as the app's own.
+              await ledgerRecord(base44, { email, taskId: heldTask.id, kind: 'smart_nudge', source: 'smart_still_want', notificationId: asked, title: `${askTitle} (the app asked, in place of your reminder)` });
+              entry.sent = true;
+              entry.sent_at = askedIso;
+              entry.skipped_reason = 'asked_instead';
+              newLog.push({ k: entryKey(entry), at: askedIso, skip: 'asked_instead' });
+              // Counts as today's Smart Reminder (one a day, the away ceiling).
+              newLog.push({ k: `still_want|${heldTask.id}|${askedIso}`, at: askedIso, task_id: heldTask.id, type: 'still_want' });
+              if (nudgedTask) nudgedTask.still_want = { asked_at: askedIso, kind: heldNow.ask };
+              await base44.asServiceRole.entities.AppEvent.create({
+                event: 'still_want_sent',
+                user_email: String(email || '').toLowerCase(),
+                props: { task_id: heldTask.id, kind: heldNow.ask, days: heldNow.days, at: askedIso },
+              }).catch((e: any) => console.error(`[SMART NUDGE] Could not log the day-7 question for ${email}:`, e?.message || e));
+              lastSentTaskId = heldTask.id;
+              nudgesSent++;
+              results.push({ email, title: askTitle, type: 'still_want' });
+              console.log(`[SMART NUDGE] Asked ${email} "${askTitle}" about "${heldTask.title}" (${heldNow.days} days of reminders, still not done), in place of "${entry.title}"`);
+              break;
+            }
+            // Not sent: the mark is taken back, and it is asked at the next try.
+            await base44.asServiceRole.entities.Task.update(heldTask.id, { still_want: {} })
+              .catch((e: any) => console.error(`[SMART NUDGE] Could not undo the day-7 question's mark for ${email}:`, e?.message || e));
+            if (asked === UNSUBSCRIBED) {
+              entry.sent = true;
+              entry.sent_at = now.toISOString();
+              entry.skipped_reason = 'unreachable';
+              newLog.push({ k: entryKey(entry), at: entry.sent_at, skip: 'unreachable' });
+              markedUnreachable = true;
+              break;
+            }
+            continue;
+          }
         }
         const outcome = await sendNudgeNotification(email, entry.title, entry.body, entry.task_id, ringsOutLoud, entry.type === 'roundup' ? 'roundup' : 'smart_nudge', !!(easedNow && ringsOutLoud),
           entry.type === 'roundup' ? '' : textTaskOpenLabel(taskById.get(entry.task_id)));
@@ -1936,6 +2137,21 @@ Deno.serve(aiServe(async (req) => {
           nudgesSent++;
           results.push({ email, title: entry.title, type: entry.type });
           console.log(`[SMART NUDGE] Sent to ${email}: "${entry.title}" (${entry.type})`);
+          // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): the
+          // first Smart Reminder about a task takes its snapshot, which each
+          // day that ends is judged against. Never for a light mention or a roundup,
+          // nor a task the rule leaves alone.
+          if (REMINDED_DAYS_LIVE && useBrief && entry.type !== 'roundup' && entry.light !== true) {
+            for (let i = 0; i < referencedIds.length; i++) {
+              const copy = nowCopies[i] || taskById.get(referencedIds[i]);
+              if (!copy?.id || readRun(copy) || leftAlone(copy)) continue;
+              const earlierToday = sentLog.some((l: any) => l?.task_id === copy.id && !l?.skip && dayOf(utcMs(l.at)) === todayStr)
+                || schedule.some((e: any) => e !== entry && e?.sent && !e.skipped_reason && entryTaskIds(e).includes(copy.id) && dayOf(utcMs(e.sent_at || e.send_at)) === todayStr);
+              const run = firstRun(copy, subtasksByParent[copy.id] || [], todayStr, earlierToday, entry.sent_at);
+              await base44.asServiceRole.entities.Task.update(copy.id, { reminded_run: run })
+                .catch((e: any) => console.error(`[SMART NUDGE] Could not take the reminded-days snapshot for ${email}:`, e?.message || e));
+            }
+          }
           // ONE nudge per user per run. Two notifications arriving in the same
           // minute is exactly the flood this system exists to prevent — any
           // other due entries wait for the next run instead of stacking.
@@ -2395,6 +2611,11 @@ interface PlanContext {
   waitedLine?: boolean;
   waitedRule?: boolean;
   medsApart?: boolean;
+  // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): the rule is on, and
+  // whether this person's app can be sent the day-7 question.
+  remindedRule?: boolean;
+  stillWantAsk?: boolean;
+  sentTodayCount?: Map<string, number>;
   fixed: any[];
   habits?: Record<string, any>;
   // Filled in by generateDailySchedule for THIS call (see PlanOut).
@@ -2644,6 +2865,26 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
   }
   if (holdEnds.size) { lastHoldEndsMs = Math.min(...holdEnds.values()); out.holdEndsMs = lastHoldEndsMs; }
 
+  // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): where each
+  // task stands today, and how many Smart Reminders about it have gone out today (the
+  // day-7 question is one of them).
+  const remindedBy = new Map<string, ReturnType<typeof remindedState>>();
+  if (ctx.remindedRule) {
+    for (const t of tasks) remindedBy.set(t.id, remindedState(t, subtasksByParent[t.id] || [], { todayStr, dayOf, dateMs: taskDateMs(t) }));
+  }
+  const outTodayCount = (id: string) => Math.max(
+    nudgeHistory.get(id)?.today.length || 0,
+    ctx.sentTodayCount?.get(id) || 0,
+    (ctx.pastNudges?.get(id) || []).filter((p) => p.at <= nowMs && dayOf(p.at) === todayStr).length,
+    remindedBy.get(id)?.askedToday ? 1 : 0,
+  );
+  // Held, and today's have all gone out: why it isn't theirs today.
+  const heldDone = (id: string): string => {
+    const u = remindedBy.get(id);
+    if (!u?.capped || outTodayCount(id) < u.cap) return '';
+    return `Smart Reminders about it went out on ${u.days} different days and it still isn't done, so ${u.cap === 1 ? 'ONE reminder about it reaches them a day' : `at most ${u.cap} reminders about it reach them a day`} now, whatever they press on one, and today's ${u.cap === 1 ? 'went' : 'have gone'} out${u.askedToday ? ` (${u.cap === 1 ? 'it was' : 'one was'} the app's own question to them about the task, in place of a reminder)` : ''}`;
+  };
+
   // Hard filter, not a prompt instruction: a day-tied task ("do X on Nov 1")
   // cannot be acted on early, so it must never reach the LLM until the night
   // before. The prompt said as much and the model still nudged a form that
@@ -2665,6 +2906,10 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
     // what happened and the planner judges); every other day still is.
     const ease = easeNow(t);
     if (ease && !(v2 && ease.gapDays === 1) && easeTooSoon(ease, (ctx.pastNudges?.get(t.id) || []).map((p) => dayOf(p.at)), todayStr)) return false;
+    // DAYS OF REMINDERS, STILL NOT DONE: two reminded days behind it, so ONE
+    // Smart Reminder about it a day (two when it is high priority). Today's
+    // have gone out: nothing more about it today.
+    if (heldDone(t.id)) return false;
     if (!t.due_date || !t.day_only_task) return true;
     if (t.deadline_style === 'by') return true; // deadlines get runway
     const days = daysTo(t.due_date);
@@ -3096,6 +3341,24 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
           ? `put off on ${days} different days and low stakes, so it's on the lightest plan now: at most ONE mention from you every other day, as a regular notification, never an alarm. Nothing went out about it today or yesterday, so today is its day. Pick the one moment it's most likely to get done; don't pile on`
           : `put off on ${days} different days, so it's on a lighter plan now: it gets ONE mention a day from you, later in the day, as ${eased.nudge === 'notice' ? 'a regular notification' : 'an alarm with only Done and Later'}. Pick the one moment today it's most likely to get done; don't pile on`);
       }
+      // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): said as
+      // what it is, with Anna's rule that a chore someone keeps putting off
+      // still gets a reminder every day.
+      // Only a task whose reminders for today haven't all gone out is here.
+      const heldNow = remindedBy.get(t.id);
+      if (heldNow?.capped) {
+        const gone = outTodayCount(t.id);
+        const limit = heldNow.cap === 1
+          ? 'ONE reminder about it reaches them a day'
+          : `at most ${heldNow.cap} reminders about it reach them a day (it is high priority)`;
+        const today = heldNow.cap === 1 ? "today's hasn't gone out. Pick the one moment today it's most likely to get done"
+          : gone === 0 ? "none has gone out today. Pick the moments today it's most likely to get done, well apart"
+          : `${gone} went out today, so ${Math.max(0, heldNow.cap - gone)} more at most. Pick the moment it's most likely to get done`;
+        const ask = heldNow.askDue && ctx.stillWantAsk
+          ? `. The next one goes out as the app's own question to them in place of your words (${heldNow.ask === 'still_high' ? '"Is this still high priority?", Yes or No' : '"Still want to do this?", with a button to keep the reminders and a button to move it to the Back Burner'}); the moment is still yours to pick`
+          : '';
+        parts.push(`Smart Reminders about it went out on ${heldNow.days} different days and it still isn't done (not changed, and no step of it checked off, in that time). Because of that, ${limit} now, whatever they press on one, until it is done or they change it. It still gets ${heldNow.cap === 1 ? 'that one' : 'them'} every day, and ${today}${ask}`);
+      }
       // Anna's rule (see pastNudgesFor): put off 3 or more times, it stops
       // getting the same notifications. A time they named themselves stays.
       // Nov 19 2026: the line said nothing sent may repeat "the words, the
@@ -3303,6 +3566,7 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
     if (laterDay.length && v2) out.push(`OPEN TASKS NOT YOURS TODAY:\n${laterDay.map((t: any) => {
       const brk = utcMs(t.later_until);
       const why = Number.isFinite(brk) && brk > nowMs && dayOf(brk) !== todayStr ? `they tapped Later on it; that break runs until ${whenLabel(brk)}`
+        : heldDone(t.id) ? heldDone(t.id)
         : easeNow(t)?.gapDays === 2 ? 'low stakes and put off on several days, so it gets one mention every other day, and one went out today or yesterday'
         : t.due_date ? `tied to ${formatDateShort(t.due_date, timeZone)}` : 'tied to a later day';
       return `- "${t.title}" — ${why}`;
@@ -3789,7 +4053,7 @@ function plainSends(schedule: any[], sentLog: any[]): { at: number; taskId: stri
   for (const e of schedule || []) if (e) byKey.set(entryKey(e), e);
   const out: { at: number; taskId: string }[] = [];
   for (const l of sentLog || []) {
-    if (!l?.k || l.skip || l.rang || !l.task_id || l.type === 'roundup') continue;
+    if (!l?.k || l.skip || l.rang || !l.task_id || l.type === 'roundup' || l.type === 'still_want') continue;
     if (byKey.get(l.k)?.light) continue;
     const at = utcMs(l.at);
     if (Number.isFinite(at)) out.push({ at, taskId: String(l.task_id) });
@@ -3877,7 +4141,7 @@ function helpingLook(p: {
     if (Number.isFinite(at) && ids.length) wentByKey.set(entryKey(e), { at, ids });
   }
   for (const l of sentLog || []) {
-    if (!l?.k || l.skip || !l.task_id || l.type === 'roundup' || wentByKey.has(l.k)) continue;
+    if (!l?.k || l.skip || !l.task_id || l.type === 'roundup' || l.type === 'still_want' || wentByKey.has(l.k)) continue;
     const at = utcMs(l.at);
     if (Number.isFinite(at)) wentByKey.set(l.k, { at, ids: [String(l.task_id)] });
   }
@@ -3993,6 +4257,68 @@ function helpingLook(p: {
   };
 }
 
+// DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): the moment a
+// task is "for", the way its line states it: a clock time or deadline it carries,
+// else its date. NaN when it has none.
+function taskDateMs(t: any): number {
+  const pin = (isClockDeadline(t) || isAtTime(t)) ? pinnedMoment(t) : NaN;
+  const due = utcMs(t?.due_date);
+  const list = [pin, due].filter((ms) => Number.isFinite(ms));
+  return list.length ? Math.max(...list) : NaN;
+}
+
+// Same rule: when Smart Reminders went out about each task this past week.
+// Not a light mention (a light mention is never held against a task), not a roundup (no single task), not the "Still want to do this?"
+// question. The plan keeps the sent ones with every task they named; the
+// sent log has each one's task even if a re-plan written at the same moment
+// left it out of the plan.
+function smartSendsByTask(schedule: any[], sentLog: any[]): Map<string, number[]> {
+  const byKey = new Map<string, { at: number; ids: string[] }>();
+  const light = new Set<string>();
+  for (const e of schedule || []) {
+    if (!e) continue;
+    if (e.light) light.add(entryKey(e));
+    if (!e.sent || e.skipped_reason || e.type === 'roundup' || e.light) continue;
+    const at = utcMs(e.sent_at || e.send_at);
+    const ids = entryTaskIds(e);
+    if (Number.isFinite(at) && ids.length) byKey.set(entryKey(e), { at, ids });
+  }
+  for (const l of sentLog || []) {
+    if (!l?.k || l.skip || !l.task_id || l.type === 'roundup' || l.type === 'still_want' || byKey.has(l.k) || light.has(l.k)) continue;
+    const at = utcMs(l.at);
+    if (Number.isFinite(at)) byKey.set(l.k, { at, ids: [String(l.task_id)] });
+  }
+  const out = new Map<string, number[]>();
+  for (const w of byKey.values()) {
+    for (const id of w.ids) {
+      if (!out.has(id)) out.set(id, []);
+      out.get(id)!.push(w.at);
+    }
+  }
+  return out;
+}
+
+// Same rule, checked against the send ledger right before a send: how many
+// Smart Reminders about this task already went out today (their day; the
+// day-7 question is one). A failed read is 0: a lost read is not a reason
+// to skip a reminder.
+async function taskSentTodayInLedger(base44: any, email: string, taskId: string, dayOf: (ms: number) => string, todayStr: string, nowMs: number): Promise<number> {
+  try {
+    const rows = await base44.asServiceRole.entities.NotificationLedger.filter({
+      user_email: email,
+      task_id: taskId,
+      kind: 'smart_nudge',
+      send_at: { $gte: new Date(nowMs - 30 * 60 * 60 * 1000).toISOString() },
+    }, '-send_at', 20);
+    return (rows || []).filter((r: any) => {
+      const at = utcMs(r?.send_at);
+      return Number.isFinite(at) && at <= nowMs + 60 * 1000 && dayOf(at) === todayStr;
+    }).length;
+  } catch {
+    return 0;
+  }
+}
+
 // ONE A DAY, checked against the send ledger right before a send: a Smart
 // Reminder already went out today (their day). A failed lookup doesn't hold
 // the nudge (the week's log was already checked).
@@ -4080,6 +4406,59 @@ async function sendHelpPush(email: string, which: 'ask' | 'pause', atIso: string
     return result.id || 'sent';
   } catch (e) {
     console.error(`[SMART NUDGE] Helping ${which}: failed to send to ${email}:`, e);
+    return false;
+  }
+}
+
+// The day-7 question (DAYS OF REMINDERS, STILL NOT DONE;
+// shared/remindedDays.ts): "Is
+// this still high priority?" Yes / No for a high-priority task, "Still want
+// to do this?" Keep reminding me / Back Burner for any other. A regular
+// notification, never an alarm, with OneSignal's own two buttons. The app
+// reads which one was tapped (OneSignalInit, actionId still_yes / still_no /
+// still_keep / still_shelve) and records it (the stillWant function); a tap
+// on the notification itself, or a phone that doesn't pass the button on,
+// opens the same question as a popup (StillWantPopup). The task's id travels as
+// `task`, not `taskId`: the phone treats anything with a taskId as that
+// task's reminder (shown quietly during a Later break, dropped while its
+// alarm rings, given Done / Later), and this is a question, not a reminder.
+// Twelve hours' lifetime, like the helping question, so OneSignal doesn't
+// put it back on the screen days later.
+async function sendStillWantPush(email: string, task: any, kind: string, atIso: string): Promise<string | false> {
+  const appId = Deno.env.get('ONESIGNAL_APP_ID')?.trim();
+  const restApiKey = Deno.env.get('ONESIGNAL_REST_API_KEY')?.trim();
+  if (!appId || !restApiKey) return false;
+  const name = String(task?.title || '').replace(/\s+/g, ' ').trim();
+  const shown = name.length > 60 ? `${name.slice(0, 57)}...` : name;
+  const high = kind === 'still_high';
+  try {
+    const response = await fetch('https://onesignal.com/api/v1/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Basic ${restApiKey}` },
+      body: JSON.stringify({
+        app_id: appId,
+        headings: { en: high ? STILL_HIGH_TITLE : STILL_WANT_TITLE },
+        contents: { en: high
+          ? `"${shown}" keeps coming up. Is it still high priority?`
+          : `"${shown}" keeps coming up. Keep the reminders, or move it to the Back Burner for now?` },
+        data: { type: 'still_want', kind: high ? 'still_high' : 'still_want', task: String(task?.id || ''), screen: '/Home', asked_at: atIso },
+        buttons: high
+          ? [{ id: 'still_yes', text: 'Yes' }, { id: 'still_no', text: 'No' }]
+          : [{ id: 'still_keep', text: 'Keep reminding me' }, { id: 'still_shelve', text: 'Back Burner' }],
+        include_external_user_ids: [email],
+        channel_for_external_user_ids: 'push',
+        ttl: 12 * 60 * 60,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok || result.errors) {
+      console.error(`[SMART NUDGE] Still want: OneSignal error for ${email}:`, result);
+      const errs = Array.isArray(result?.errors) ? result.errors.map(String) : [];
+      return errs.some((e: string) => /not subscribed/i.test(e)) ? UNSUBSCRIBED : false;
+    }
+    return result.id || 'sent';
+  } catch (e) {
+    console.error(`[SMART NUDGE] Still want: failed to send to ${email}:`, e);
     return false;
   }
 }
