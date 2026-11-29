@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import AppleSignInButton from "@/components/AppleSignIn";
 import { isIPhoneApp } from "@/lib/phonePlatform";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
+import { signupStep } from "@/lib/signupTrack";
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -23,18 +24,26 @@ export default function Register() {
   const [showOtp, setShowOtp] = useState(false);
   const [otpCode, setOtpCode] = useState("");
 
+  // SIGN-UP STEPS (src/lib/signupTrack.js): where people stop before they
+  // have an account. Step names only, never what they typed.
+  useEffect(() => { signupStep("register_shown"); }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (password !== confirmPassword) {
+      signupStep("passwords_differ");
       setError("Passwords do not match");
       return;
     }
     setLoading(true);
+    signupStep("email_submitted");
     try {
       await base44.auth.register({ email, password });
+      signupStep("code_shown");
       setShowOtp(true);
     } catch (err) {
+      signupStep("register_error", err?.message || "Registration failed");
       setError(err.message || "Registration failed");
     } finally {
       setLoading(false);
@@ -44,13 +53,16 @@ export default function Register() {
   const handleVerify = async () => {
     setError("");
     setLoading(true);
+    signupStep("code_submitted");
     try {
       const result = await base44.auth.verifyOtp({ email, otpCode });
       if (result?.access_token) {
         base44.auth.setToken(result.access_token);
       }
+      signupStep("code_verified");
       window.location.href = safeReturnTo();
     } catch (err) {
+      signupStep("code_error", err?.message || "Invalid verification code");
       setError(err.message || "Invalid verification code");
     } finally {
       setLoading(false);
@@ -59,6 +71,7 @@ export default function Register() {
 
   const handleResend = async () => {
     setError("");
+    signupStep("code_resent");
     try {
       await base44.auth.resendOtp(email);
       toast({
@@ -71,6 +84,7 @@ export default function Register() {
   };
 
   const handleGoogle = () => {
+    signupStep("google_tapped");
     base44.auth.loginWithProvider("google", safeReturnTo());
   };
 
@@ -161,7 +175,7 @@ export default function Register() {
           <Button
             variant="outline"
             className="w-full h-12 text-sm font-medium"
-            onClick={() => base44.auth.loginWithProvider("facebook", safeReturnTo())}
+            onClick={() => { signupStep("facebook_tapped"); base44.auth.loginWithProvider("facebook", safeReturnTo()); }}
           >
             <FacebookIcon className="w-5 h-5 mr-2" />
             Continue with Facebook
