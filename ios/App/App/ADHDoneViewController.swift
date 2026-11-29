@@ -35,6 +35,8 @@ class ADHDoneViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ContactPickerBridge())
         bridge?.registerPluginInstance(AlarmBridge())
         bridge?.registerPluginInstance(WidgetBridge())
+        // Facebook (Meta) app events; sends nothing until the web app turns it on.
+        bridge?.registerPluginInstance(MetaEventsBridge())
 
         webView?.configuration.userContentController.addUserScript(
             WKUserScript(source: Self.featureScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
