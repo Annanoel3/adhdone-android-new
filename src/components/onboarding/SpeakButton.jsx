@@ -149,8 +149,9 @@ export default function SpeakButton({ onText, field = '', disabled = false, clas
         {working ? <Loader2 className="w-5 h-5 animate-spin" /> : recording ? <Square className="w-4 h-4" /> : <Mic className="w-5 h-5" />}
       </Button>
       {(recording || note) && (
-        // Spans the whole row it sits in (the rows are flex-wrap).
-        <p className="basis-full text-xs text-muted-foreground" aria-live="polite">
+        // Its own line under the whole row (the rows are flex-wrap; order-last
+        // keeps Add it / Skip on the row instead of under this line).
+        <p className="basis-full order-last text-xs text-muted-foreground" aria-live="polite">
           {recording ? 'Listening... tap the square when you’re done.' : note}
         </p>
       )}
