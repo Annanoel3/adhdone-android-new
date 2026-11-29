@@ -158,6 +158,9 @@ export default function WelcomeDialog({ user }) {
   const handleClose = () => {
     setMode(null);
     markStepDone(ONBOARDING_STEPS.welcome);
+    // Facebook's "Complete tutorial", once per phone (off while
+    // META_EVENTS_LIVE is false; src/lib/metaEvents.js).
+    metaTutorialOnce();
     // The chat is over: point them at the App Guide next (a red dot on the
     // menu and on the guide's row, gone once they open it). Either chat —
     // the first-run one or the welcome-back one — counts as "done with
