@@ -41,12 +41,13 @@ const FIRST_WIN_PLANNED_EVENT = 'adhdone:first-win-planned';
 // pressure — brains don't take requests. These count too. Tap one and it's on
 // your list:", with "Really, nothing today" as the real skip. With nothing to
 // skip first, that line has nothing to answer to; a short label stands there.)
-const TASK_OFFER_LABEL = 'Or tap one:';
-const TASK_OFFERS = [
-  "Drink a glass of water (it's been judging me)",
-  "Answer the text I've opened four times",
-  'Find my keys before I need them',
-];
+//
+// TAKEN OFF (Anna, Nov 29 2026: "Drop the ... picks"). Of the new accounts
+// from Nov 16 to Nov 28 that reached this card, about half tapped a pick
+// instead of typing something of their own, so their first reminders were
+// about a task that wasn't theirs, and most of them were gone within two
+// days. The card is the box and Skip again; the events keep their names
+// (shown = the card is up, declined = Skip).
 
 // "When should it remind you?" — three taps, nothing else (A task that
 // already names its time skips the question entirely; see saysWhen in
@@ -415,15 +416,9 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
     answer();
   };
 
-  // The picks under the box (see TASK_OFFERS), and the real skip under them.
-  // The events keep their names from when the picks came up after Skip:
-  // shown (now: the task card is on screen), picked, declined (now: Skip).
-  const pickTaskOffer = (text) => {
-    trackFire('welcome_task_offer', { props: { action: 'picked', pick: TASK_OFFERS.indexOf(text) } });
-    setTask(text);
-    if (!hasWhenBeat) captureTask(text, '');
-    advance();
-  };
+  // Skip under the box (the picks that sat between them were taken off on
+  // Nov 29 2026, see above). The events keep their names: shown (the task
+  // card is on screen), declined (Skip).
   const declineTaskOffers = () => {
     trackFire('welcome_task_offer', { props: { action: 'declined' } });
     advance();
@@ -571,9 +566,9 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
             </div>
           )}
 
-          {/* The box, then the picks: type one or tap one. The box doesn't
-              put the keyboard up by itself here, whatever card came before:
-              the keyboard would cover the picks. */}
+          {/* The box, then Skip. The box doesn't put the keyboard up by
+              itself here, whatever card came before: the keyboard would
+              cover Skip. */}
           {beat.input === 'task' && (
             <div className="space-y-3">
               <div className="flex gap-2">
@@ -585,14 +580,6 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
                   className="h-11 flex-1 min-w-0"
                 />
                 <Button onClick={submitTask} disabled={!draft.trim()} className="h-11 text-base shrink-0">Add it</Button>
-              </div>
-              <div className="space-y-2">
-                <p className="text-sm text-muted-foreground">{TASK_OFFER_LABEL}</p>
-                {TASK_OFFERS.map((text) => (
-                  <Button key={text} variant="outline" onClick={() => pickTaskOffer(text)} className="w-full h-auto min-h-11 py-2.5 text-sm leading-tight whitespace-normal">
-                    {text}
-                  </Button>
-                ))}
               </div>
               <Button variant="ghost" onClick={declineTaskOffers} className="w-full">Skip</Button>
             </div>
