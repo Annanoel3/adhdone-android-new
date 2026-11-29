@@ -1,3 +1,5 @@
+import { appParams } from '@/lib/app-params';
+
 // FACEBOOK (META) APP EVENTS (Anna, Nov 29 2026: "You were supposed to put
 // facebooks tracking in the code like 5+ builds ago"). Her ads run on Facebook
 // only, and Ads Manager's Results column stayed blank: nothing told Meta that
@@ -25,8 +27,6 @@
 // is finished. Never a task, a name, an email, or anything typed. Screen titles
 // and screen layouts are switched off in the phone app itself.
 export const META_EVENTS_LIVE = true;
-
-import { appParams } from '@/lib/app-params';
 
 const REG_KEY = 'meta_registration_logged';
 const TOKEN_KEY = 'meta_client_token_v1';
