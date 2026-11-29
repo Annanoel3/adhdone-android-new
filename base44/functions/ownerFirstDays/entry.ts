@@ -20,6 +20,8 @@
 //                                  Nov 25 2026: "usage is actually look pretty bad. like
 //                                  it's in decline... there are things that are not
 //                                  working for people and we don't pay enough attention").
+//   { "signup": true, "days": 30 } -> the sign-up steps before anyone has an account
+//                                  (logSignupStep, Nov 29 2026): per phone and per step
 //   { "ai": true }              -> what the app's AI calls added up to, day by day and
 //                                  feature by feature (AppEvent ai_usage, kept since
 //                                  Nov 6 2026), and every burst of calls close together:
@@ -101,7 +103,8 @@ Deno.serve(async (req) => {
       const byPhone: Record<string, any[]> = {};
       for (const s of steps) {
         const id = String(s.session_id || '');
-        if (!id) continue;
+        // 'test-' ids are the owner's own checks of logSignupStep, not phones.
+        if (!id || id.startsWith('test-')) continue;
         (byPhone[id] ||= []).push(s);
       }
       const reached: Record<string, { phones: number; got_account: number }> = {};
