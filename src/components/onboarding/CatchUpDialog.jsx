@@ -40,6 +40,55 @@ const REWELCOME_SCRIPT = [
 // profile still has no about-me.
 const ASK_ABOUT_PARAM = 'askAbout';
 
+// AFTER THEY'VE DONE SOMETHING (Anna, Nov 29 2026: "make it pop up after they
+// complete an action on their second open. So, like, after entering a task on
+// their second open ... Just not while someone is actively typing or is
+// trying to create something or do something"). Until then it came up at the
+// first calm moment of a later open, which could be the second they opened the
+// app to do something else; of the new accounts from Nov 16 to Nov 28, this
+// question was the last thing two of them saw. Now, on a later open, it waits
+// for one of these: a task added (any way: Home, Tasks, the widget or a share,
+// all of them announce task-created or capture-landed), a task checked off,
+// or Done on a reminder. Then it gives whatever answers that action a few
+// seconds to come up first ("What's next?", the repeat offer), and only shows
+// on Home or the Tasks list, with nothing typed into, nothing recording,
+// nothing else on screen and no tap for a moment (waitForCalm). The rule
+// below still holds: if any other popup had this open, it waits for a later
+// open (and its next action there). The about-you push (?askAbout=1) is a
+// tap on a push about this question, so it opens as before, no action needed.
+const ACTION_EVENTS = ['task-created', 'task-done', 'reminder-task-done', 'capture-landed'];
+const ACTION_SETTLE_MS = 5000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const onListPage = () => {
+  try { return /^\/(home|tasks)?\/?$/i.test(window.location.pathname || '/'); } catch (e) { return false; }
+};
+const recordingNow = () => {
+  try { return !!window.__microphoneActive; } catch (e) { return false; }
+};
+// Resolves on the first action after it is called.
+function nextAction() {
+  return new Promise((resolve) => {
+    const on = () => {
+      ACTION_EVENTS.forEach((n) => window.removeEventListener(n, on));
+      resolve();
+    };
+    ACTION_EVENTS.forEach((n) => window.addEventListener(n, on));
+  });
+}
+// Home or the Tasks list, nothing recording, and the screen calm. False if
+// `gone()` turns true first (the app moved on).
+async function turnOnList(gone) {
+  for (;;) {
+    while (!onListPage() || recordingNow()) {
+      if (gone()) return false;
+      await sleep(800);
+    }
+    await waitForCalm();
+    if (gone()) return false;
+    if (onListPage() && !recordingNow()) return true;
+  }
+}
+
 export default function CatchUpDialog({ user }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -72,15 +121,21 @@ export default function CatchUpDialog({ user }) {
     // not now, a later open.
     try { if (sessionStorage.getItem(NAME_RETRY_HOLD) === '1') return; } catch (e) {}
     checked.current = true;
+    // Listening from now, so an action during the look-up below still counts.
+    const acted = nextAction();
     base44.entities.Task.filter({ status: 'completed' }, '-updated_date', 1)
       .catch(() => [])
       .then((rows) => {
         if (!mounted.current) return;
         const finishedOne = !!rows?.length;
-        // Its turn: nothing else on screen (the name re-ask below, a tour, a
-        // question), and the user not mid-tap.
-        return waitForCalm().then(() => {
-          if (!mounted.current || openRef.current) return;
+        // Its turn: after something they did (see ACTION_EVENTS), on Home or
+        // Tasks, nothing else on screen (the name re-ask below, a tour, a
+        // question), and the user not typing or mid-tap.
+        return acted
+          .then(() => sleep(ACTION_SETTLE_MS))
+          .then(() => turnOnList(() => !mounted.current || openRef.current))
+          .then((ok) => {
+          if (!ok || !mounted.current || openRef.current) return;
           if (isStepDone(ONBOARDING_STEPS.catchUp)) return;
           // Another popup already had this open (a missed reminder, "What's
           // next?", the update card): this question waits for a later open,
