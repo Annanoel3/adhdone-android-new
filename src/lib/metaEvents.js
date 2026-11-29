@@ -26,7 +26,11 @@
 // and screen layouts are switched off in the phone app itself.
 export const META_EVENTS_LIVE = true;
 
+import { appParams } from '@/lib/app-params';
+
 const REG_KEY = 'meta_registration_logged';
+const TOKEN_KEY = 'meta_client_token_v1';
+const TOKEN_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const TUT_KEY = 'meta_tutorial_logged';
 // How they signed up, kept by signupTrack.js when a sign-up button is tapped.
 export const SIGNUP_METHOD_KEY = 'adhd_signup_method';
@@ -51,6 +55,29 @@ function waitForPlugin(ms = 20000) {
   });
 }
 
+// The app's client token, from the Base44 secret FACEBOOK_CLIENT_TOKEN through
+// the metaConfig function (no sign-in: installs count before an account
+// exists). Kept on the phone for a week so it isn't asked for every open. ''
+// until the secret is there; then the phone apps send nothing.
+async function clientToken() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    if (kept?.token && Date.now() - kept.at < TOKEN_KEEP_MS) return kept.token;
+  } catch (e) { /* asked again below */ }
+  try {
+    const url = `${appParams.serverUrl || 'https://base44.app'}/api/apps/${appParams.appId}/functions/metaConfig`;
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const data = await r.json();
+    const token = String(data?.client_token || '').trim();
+    if (token) {
+      try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, at: Date.now() })); } catch (e) { /* asked again next open */ }
+    }
+    return token;
+  } catch (e) {
+    return '';
+  }
+}
+
 let starting = null;
 // Once per app open. Resolves true when Meta's SDK is on and ready.
 export function startMetaEvents() {
@@ -64,7 +91,8 @@ export function startMetaEvents() {
         await p.stop?.();
         return false;
       }
-      const r = await p.start?.();
+      const token = await clientToken();
+      const r = await p.start?.({ clientToken: token });
       return !!r?.ok;
     } catch (e) {
       return false;
