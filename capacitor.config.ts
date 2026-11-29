@@ -33,6 +33,13 @@ const config: CapacitorConfig = {
       // Sign in with Apple (App Store guideline 4.8) opens Apple's page in the app.
       'appleid.apple.com',
       'idmsa.apple.com',
+      // "Continue with Facebook" on the iPhone (Anna, Nov 29 2026: "Make continue
+      // with fb ... big on iphone"). Until this, Facebook's page opened in Safari
+      // and the app never heard back (Oct 30 2026), so the button was hidden
+      // there. Kept in the app now, like Google and Apple; the sign-in pages show
+      // the button only on a build that has this (SocialSignInButtons.jsx).
+      'facebook.com',
+      '*.facebook.com',
     ],
   },
   plugins: {
