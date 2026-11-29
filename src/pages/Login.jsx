@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import FacebookIcon from "@/components/FacebookIcon";
 import AppleSignInButton from "@/components/AppleSignIn";
 import { isIPhoneApp } from "@/lib/phonePlatform";
 import { safeReturnTo } from "@/lib/authReturnTo";
+import { signupStep } from "@/lib/signupTrack";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -21,14 +22,20 @@ export default function Login() {
   // with returnTo so the grant flow can resume). Same-origin paths only.
   const returnTo = safeReturnTo();
 
+  // SIGN-UP STEPS (src/lib/signupTrack.js): step names only.
+  useEffect(() => { signupStep("login_shown"); }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setLoading(true);
+    signupStep("login_submitted");
     try {
       await base44.auth.loginViaEmailPassword(email, password);
+      signupStep("login_done");
       window.location.href = returnTo;
     } catch (err) {
+      signupStep("login_error", err?.message || "Invalid email or password");
       setError(err.message || "Invalid email or password");
     } finally {
       setLoading(false);
@@ -36,6 +43,7 @@ export default function Login() {
   };
 
   const handleGoogle = () => {
+    signupStep("google_tapped");
     base44.auth.loginWithProvider("google", returnTo);
   };
 
@@ -72,7 +80,7 @@ export default function Login() {
           <Button
             variant="outline"
             className="w-full h-12 text-sm font-medium"
-            onClick={() => base44.auth.loginWithProvider("facebook", returnTo)}
+            onClick={() => { signupStep("facebook_tapped"); base44.auth.loginWithProvider("facebook", returnTo); }}
           >
             <FacebookIcon className="w-5 h-5 mr-2" />
             Continue with Facebook
