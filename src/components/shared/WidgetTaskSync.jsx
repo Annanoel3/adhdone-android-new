@@ -72,7 +72,8 @@ export default function WidgetTaskSync({ user }) {
     let gone = false;
     const t = setTimeout(async () => {
       if (gone) return;
-      const OURS = ['AlarmBridge', 'NotifyBridge', 'ShareBridge', 'WidgetBridge', 'CalendarBridge', 'RecorderBridge', 'ContactPickerBridge'];
+      // MetaEvents (Nov 29 2026): which phones carry Facebook's app-events SDK.
+      const OURS = ['AlarmBridge', 'NotifyBridge', 'ShareBridge', 'WidgetBridge', 'CalendarBridge', 'RecorderBridge', 'ContactPickerBridge', 'MetaEvents'];
       const plugins = OURS.filter((n) => !!window.Capacitor?.Plugins?.[n]);
       let info = null;
       try { info = await window.Capacitor?.Plugins?.App?.getInfo?.(); } catch (e) { /* older build */ }
