@@ -1,3 +1,4 @@
+// Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "if somebody's on normal notifications, we should assume that if they haven't checked it off ... later is just not checking it off"; and "it would be even better if smart reminders could read the actual task and determine if it's one of those last minute things". Each run, per person (rightThenPass): a task with a time they set coming up in the next six hours is read once by the model (right then, or any time around then) and the answer kept on it (Task.right_then); and for a right-then task that reaches them as regular notifications, two come-backs are booked just before its time, 5 minutes after it and 10 after that, cancelled like any of its reminders when it is checked off. Events, birthdays, steps and rhythms are never part of it. Someone on alarms gets theirs by pressing Later (cancelTaskNotifications). helping_preview lists where each such task stands under right_then. The brief is unchanged.
 // Nov 29 2026: DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts; REMINDED_DAYS_LIVE, STILL_WANT_LIVE). Anna: "Yes on the fix for a billion notifications ... on day 3, it becomes one reminder a day until day 7 when it asks if they still want it. Make sure this doesnt accidentally apply to something someone wanted to do long term. .. on day 7, it can ask to go to back burner"; "Marked urgent makes sense. Id want someone to have something urgent in their face"; "High should be treated differently too. On day 3, high priority turns into 2 reminders a day and on day 7 they get asked if its still high priority. If they say yes, continue with 2 a day. If they say no, go down to 1 a day or ask them to put on back burner."; and "Idk if pressing later or snooze should bring things back on normal reminders. I actually think it should maybe always follow the rules we just set until the task is checked off or put on the back burner.. or deleted." Per task: Smart Reminders about it on 2 of their days and still not done (whatever was pressed on them) = at most ONE Smart Reminder about it a day from then on, TWO for a high-priority task, checked when planning and again right before a send, and the planner is told (a fact on the task's line; the brief is unchanged, no version bump). Six such days behind it, one of that day's goes out as a question instead, a regular notification with two buttons: "Is this still high priority?" Yes / No for a high-priority task (No = medium priority and one a day, with the Back Burner offered), "Still want to do this?" Keep reminding me / Back Burner for any other. Asked once per task, and only on a phone whose app can answer it (User.still_want_ready; the stillWant function records the answer). It stays that way until the task is done, parked or deleted; an edit or a step checked off starts the count over; Later, a snooze or any other press does not. Left alone entirely: urgent tasks, repeating tasks, goal steps, tasks with their own reminder wish, and any task while its date is ahead or today. Times they set, rhythms, snoozes they pick, events and birthdays are not Smart Reminders and are untouched. An owner replay can leave it out with { "reminded_rule": false } and try it with { "reminded_days": { "<task id>": ["YYYY-MM-DD", ...] } }; helping_preview lists each task's count.
 // Nov 27 2026 (midday): ANNA'S RULE ON COMBINING (MEDS_APART_LIVE). Anna: "You already know meds shouldnt be bundled with chores. We have had this conversation in the past" (on Claude, her own planner had put vitamins and the litter box in one reminder, and three tasks in one before bed). Her rule, said as her rule in the planner's facts like her rule on waiting: medication, pills and vitamins included, never goes in the same reminder as a chore; only things that truly go together are combined, very different things never, three in one should be rare. The brief is unchanged, no version bump. An owner replay can leave it out with { "meds_rule": false } to compare.
 // Nov 27 2026: PUSHES BACK. A phone that signed itself up for pushes again (its background check, OneSignal "subscribed") ends the day's rest that followed a "not subscribed" answer, without waiting for an app open.
@@ -95,6 +96,9 @@ import { setAiPerson, setAiTest, aiServe } from '../../shared/aiPerson.ts';
 import { testGate } from '../../shared/testBudget.ts';
 import { awayCeiling as awayCeilingOf, awayDays, smartSentOn } from '../../shared/awayCeiling.ts';
 import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, questionRings, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
+import { leftOut as leftOutOfRightThen, ownTimeNear, chainAt, silentRings, heldUntil, rightThenAnswer, judgeDue, RIGHT_THEN_KIND, RIGHT_THEN_WINDOW_MS, RIGHT_THEN_JUDGE_AHEAD_MS, RIGHT_THEN_STEPS_MIN } from '../../shared/rightThen.ts';
+import { judgeRightThen, bookRing, dropRings, ringWords } from '../../shared/rightThenJudge.ts';
+import { taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
 
 // lean (shared/aiCost.ts) counts tokens per feature and marks the brief as
 // the part of the request OpenAI keeps and reuses (Anna, Nov 22 2026:
@@ -237,6 +241,15 @@ const REMINDED_DAYS_LIVE = true;
 const STILL_WANT_LIVE = true;
 const STILL_WANT_TITLE = 'Still want to do this?';
 const STILL_HIGH_TITLE = 'Is this still high priority?';
+// RIGHT THEN (shared/rightThen.ts has the rule and Anna's words, Nov 30
+// 2026): a task with a time they set, that the model has read and judged has
+// to happen at that time, comes back in 5 minutes and then 10 when it isn't
+// done. This file's part (rightThenPass): the reading, once per task, and
+// the two come-backs for someone on regular notifications, where not
+// checking it off is the Later. Off: nothing is read or booked here.
+const RIGHT_THEN_LIVE = true;
+// The model reads at most this many tasks per person in one run.
+const RIGHT_THEN_READS_PER_RUN = 3;
 // "passed" rows kept under V2: one per task per day.
 const PASSED_MAX_V2 = 150;
 // A planned nudge held (by the spacing rules or the morning summary) this
@@ -775,6 +788,26 @@ Deno.serve(aiServe(async (req) => {
             question_as: questionRings(t, user, STILL_WANT_ALARM_FROM_BUILD) ? 'alarm' : 'notification',
           })),
           can_be_asked_still_want: STILL_WANT_LIVE && user.still_want_ready === true,
+          // RIGHT THEN (shared/rightThen.ts): every open task with a time
+          // they set in the last two hours or the next day, and where it
+          // stands (nothing written, nothing read by the model).
+          right_then: (tasksByUser[email] || []).filter((t: any) => t?.time_stated === true).map((t: any) => {
+            const T = ownTimeNear(t, timeZone, nowMs, 2 * 60 * 60 * 1000, DAY_MS);
+            const chain = chainAt(t, T, nowMs);
+            const at = (ms: number) => new Date(ms).toISOString();
+            return {
+              task_id: t.id,
+              title: String(t.title || '').slice(0, 60),
+              left_out: leftOutOfRightThen(t) || null,
+              their_time: Number.isFinite(T) ? at(T) : null,
+              answer: rightThenAnswer(t),
+              why: t.right_then?.why || null,
+              arrives_as: taskRingsAsAlarm(t, user) ? 'alarm' : 'notification',
+              gone: chain.fired.map(at),
+              booked: chain.pending.map((p: any) => at(p.at)),
+            };
+          }).filter((x: any) => x.their_time || x.booked.length),
+          right_then_live: RIGHT_THEN_LIVE,
           note: 'Preview only: nothing was saved or sent.',
         });
         continue;
@@ -982,6 +1015,25 @@ Deno.serve(aiServe(async (req) => {
           } catch (e: any) {
             console.error(`[SMART NUDGE] Could not record reminded days for ${email}:`, e?.message || e);
           }
+        }
+      }
+
+      // RIGHT THEN (shared/rightThen.ts; Anna, Nov 30 2026): tasks with a
+      // time they set coming up are read once by the model, and for someone
+      // on regular notifications a right-then task's two come-backs are
+      // booked just before its time (rightThenPass). Only in the scheduled
+      // run, so two runs can never book the same one. A failure here costs
+      // only the come-backs, never the run.
+      if (RIGHT_THEN_LIVE && !onlyEmail && !previewOnly && !replay) {
+        try {
+          await rightThenPass(base44, user, email, pool, timeZone, nowMs, {
+            // No sign of them in 3 days (the away ceiling's own test): nothing is read or added for them.
+            away: awayCeilingOf(awayFromMs, nowMs, utcMs(user.signed_up_at || user.created_date), dayOf) !== null,
+            // They answered that reminders aren't helping (one a day): no extra come-backs.
+            oneADay: user.smart_nudge_one_a_day === true,
+          });
+        } catch (e: any) {
+          console.error(`[SMART NUDGE] Right-then pass failed for ${email}:`, e?.message || e);
         }
       }
 
@@ -4274,6 +4326,119 @@ function helpingLook(p: {
     presses: presses.slice(-40).map((x) => ({ ...x, at: iso(x.at) })),
     tasks_by_day: [...pairs.values()].map((x) => ({ ...x, at: iso(x.at), title: String(taskById.get(x.task_id)?.title || '').slice(0, 60) })),
   };
+}
+
+// RIGHT THEN (shared/rightThen.ts; Anna, Nov 30 2026), once a run for one
+// person:
+//  1. A task with a time they set that comes up within six hours (or went by
+//     in the last quarter hour), not read by the model yet, is read: does it
+//     have to happen at that time, or is the time only when they wanted the
+//     reminder? The answer is kept on the task (Task.right_then) with a print
+//     of its words, so each task is read once (again only when reworded; a
+//     repeating task hands the answer on). At most RIGHT_THEN_READS_PER_RUN
+//     per person a run; a reading with no answer is tried again in an hour.
+//  2. A right-then task whose reminders reach them as regular notifications
+//     gets its two come-backs booked just before its time: 5 minutes after
+//     it, and 10 after that. On notifications nothing is pressed, so not
+//     checking it off is the Later (her words). Each is an entry in the
+//     task's own reminder list (kind 'right_then'), so checking it off,
+//     deleting it or moving it to the Back Burner takes them down like any
+//     of its reminders, a Later break or a snooze they pick replaces them,
+//     and Smart Reminders keeps its own nudges 20 minutes clear (the send
+//     ledger). The task is read again right before booking: finished,
+//     moved or changed in the meantime gets nothing.
+//  3. Come-backs still booked for a time the task no longer has (its time
+//     was changed) are taken down.
+// Someone on alarms gets theirs by pressing Later (cancelTaskNotifications).
+// `who.away`: no sign of them in 3 days (the away ceiling's test); nothing is
+// read or booked for them. `who.oneADay`: they answered that reminders aren't
+// helping; their tasks are still read (a Later they press still counts), but
+// no come-backs are added on their own.
+async function rightThenPass(base44: any, user: any, email: string, pool: any[], timeZone: string, nowMs: number, who: { away?: boolean; oneADay?: boolean } = {}): Promise<void> {
+  const Tasks = base44.asServiceRole.entities.Task;
+  const MIN = 60 * 1000;
+  // Its time, looked for up to two hours back: a come-back can still be
+  // booked that long after it (two Laters, each pressed late).
+  const timeOf = (t: any) => ownTimeNear(t, timeZone, nowMs, 2 * 60 * MIN, RIGHT_THEN_JUDGE_AHEAD_MS);
+  const rows = (pool || [])
+    .filter((t: any) => t?.id && !leftOutOfRightThen(t))
+    .map((t: any) => ({ t, T: timeOf(t) }))
+    .sort((a: any, b: any) => (Number.isFinite(a.T) ? a.T : Infinity) - (Number.isFinite(b.T) ? b.T : Infinity));
+  let reads = 0;
+  for (const { t, T } of rows) {
+    const chain = chainAt(t, T, nowMs);
+    // 3. Booked for a time it no longer has.
+    if (chain.stale.length) {
+      const gone = new Set<string>(chain.stale.map((p: any) => p.id).filter(Boolean));
+      const staleAt = new Set<number>(chain.stale.map((p: any) => p.at));
+      await dropRings(base44, [...gone]);
+      const schedule = (Array.isArray(t.reminder_schedule) ? t.reminder_schedule : [])
+        .filter((e: any) => !(e?.kind === RIGHT_THEN_KIND && staleAt.has(utcMs(e.send_at))));
+      const ids = (t.onesignal_notification_ids || []).filter((id: string) => !gone.has(String(id)));
+      try {
+        await Tasks.update(t.id, { reminder_schedule: schedule, onesignal_notification_ids: ids });
+        t.reminder_schedule = schedule;
+        t.onesignal_notification_ids = ids;
+        console.log(`[SMART NUDGE] ${email}: "${t.title}" had ${chain.stale.length} right-then come-back(s) booked for a time it no longer has: taken down`);
+      } catch (e: any) {
+        console.error(`[SMART NUDGE] Could not clear old right-then come-backs for ${email}:`, e?.message || e);
+      }
+    }
+    // Reading and booking are for a time still ahead, or only just gone by.
+    if (!Number.isFinite(T) || T < nowMs - RIGHT_THEN_WINDOW_MS) continue;
+    if (who.away) continue;
+    // 1. Read once.
+    let yes = rightThenAnswer(t);
+    if (yes === null && judgeDue(t, nowMs) && reads < RIGHT_THEN_READS_PER_RUN) {
+      reads++;
+      const read = await judgeRightThen(t, user, T, timeZone, nowMs);
+      try {
+        await Tasks.update(t.id, { right_then: read.stamp });
+        t.right_then = read.stamp;
+      } catch (e: any) {
+        console.error(`[SMART NUDGE] Could not keep the right-then reading for ${email}:`, e?.message || e);
+      }
+      yes = read.yes;
+      console.log(`[SMART NUDGE] ${email}: "${t.title}" read for right-then: ${read.yes === null ? 'no answer, tried again in an hour' : `${read.yes ? 'yes' : 'no'} (${read.why})`}`);
+    }
+    if (yes !== true) continue;
+    // 2. On regular notifications: the come-backs, booked just before its time.
+    if (who.oneADay || taskRingsAsAlarm(t, user)) continue;
+    if (!silentRings(T, nowMs, chain, heldUntil(t, nowMs)).length) continue;
+    const fresh = await Tasks.get(t.id).catch(() => null);
+    const liveMs = Date.now();
+    if (!fresh || leftOutOfRightThen(fresh) || rightThenAnswer(fresh) !== true || taskRingsAsAlarm(fresh, user)) continue;
+    if (timeOf(fresh) !== T) continue;
+    // Quiet hours: a come-back goes out inside them only when the time they
+    // set was inside them too (they chose to be up then).
+    const quiet = resolveQuietHours(user);
+    const inQuiet = (ms: number) => quiet.enabled && isInQuietHours(new Date(ms), quiet.startMin, quiet.endMin, timeZone);
+    const rings = silentRings(T, liveMs, chainAt(fresh, T, liveMs), heldUntil(fresh, liveMs))
+      .filter((at: number) => !inQuiet(at) || inQuiet(T));
+    if (!rings.length) continue;
+    const words = ringWords(fresh, T);
+    const entries: any[] = [];
+    for (const at of rings) {
+      const step = at - T <= (RIGHT_THEN_STEPS_MIN[0] + 1) * MIN ? 0 : 1;
+      const entry = await bookRing(base44, fresh, user, at, words, step);
+      if (!entry) break;
+      entries.push(entry);
+    }
+    if (!entries.length) continue;
+    const schedule = [...(Array.isArray(fresh.reminder_schedule) ? fresh.reminder_schedule : []), ...entries]
+      .sort((a: any, b: any) => utcMs(a.send_at) - utcMs(b.send_at));
+    const ids = [...(fresh.onesignal_notification_ids || []), ...entries.map((e: any) => e.notification_id)];
+    try {
+      await Tasks.update(fresh.id, { reminder_schedule: schedule, onesignal_notification_ids: ids });
+      t.reminder_schedule = schedule;
+      t.onesignal_notification_ids = ids;
+      console.log(`[SMART NUDGE] ${email}: "${t.title}" is a right-then task on regular notifications: ${entries.length} come-back(s) booked (${entries.map((e: any) => e.send_at).join(', ')}) in case it isn't checked off`);
+    } catch (e: any) {
+      // Not on the task: taken back down, so nothing is booked that a check-off couldn't cancel.
+      await dropRings(base44, entries.map((e: any) => e.notification_id));
+      console.error(`[SMART NUDGE] Could not save the right-then come-backs for ${email}, taken back down:`, e?.message || e);
+    }
+  }
 }
 
 // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): the moment a
