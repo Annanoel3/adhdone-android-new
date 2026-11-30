@@ -1,4 +1,4 @@
-// Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close.
+// Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close. Afternoon, asked "an alarm at a set time that rings out or is closed with Home/Back: follow the same 5 then 10?", Anna: "The answer to your question is yes." So the alarm_choice report of a ring-out (ignored) or a Home / Back (closed) on such a task books its come-back too (phoneReport, afterMissed): 5 minutes after it stopped, then 10; no break. right_then_preview takes as_of and shows missed_now_brings_it_back.
 // Nov 27 2026 (midday): FRESH PUSH ADDRESS. When a notification to a phone has been refused by Google's push service since that phone's last 12-hour check, the answer to its next check carries fresh_push_address: true, and the Android build after 49 throws its push address away and gets a new one (PushHealthWorker); builds before ignore the word. The check also keeps an 8-character one-way tag of the address before and after (never the address), so a phone that keeps handing over a refused address can be seen.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Nov 16 2026 (late): the off switch for the phone's new alarm screen (Android build 49: a big round Done, a Later bar that has to be held; Anna: "Your design is good too"). The answers to the phone's own reports (the 12-hour check-in, and a choice made on an alarm) now carry alarm_screen, "classic" or "new" (shared/alarmScreen.ts: User.alarm_screen for one person, a constant for everyone). Builds before 49 ignore the extra word; nothing else changes. Re-saved once more for the bundled shared/reminderTitle.ts: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text").
@@ -34,11 +34,12 @@
 // they set inside quiet hours rings as an alarm (throughQuiet), RULES.md §9 Q4.
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
 import { ledgerCancel } from '../../shared/sendLedger.ts';
-import { userTimeZone, resolveQuietHours, localMinutesOfDay } from '../../shared/quietHours.ts';
+import { userTimeZone, resolveQuietHours, localMinutesOfDay, isInQuietHours } from '../../shared/quietHours.ts';
+import { AWAY_CEILING_AFTER_MS } from '../../shared/awayCeiling.ts';
 import { judgeBreakMinutes, BREAK_MIN_MINUTES } from '../../shared/notNowBreak.ts';
 import { alarmScreenFor } from '../../shared/alarmScreen.ts';
 import { pushPhoneAlarms, phoneAlarmsFor, taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
-import { leftOut, ownTimeNear, chainAt, afterLater, rightThenAnswer, judgeDue, rightThenFacts, RIGHT_THEN_KIND } from '../../shared/rightThen.ts';
+import { leftOut, ownTimeNear, chainAt, afterLater, afterMissed, rightThenAnswer, judgeDue, rightThenFacts, RIGHT_THEN_KIND } from '../../shared/rightThen.ts';
 import { judgeRightThen, bookRing, dropRings, ringWords, stepMinutes } from '../../shared/rightThenJudge.ts';
 import { judgeAlarmPairs } from '../../shared/runTaskParse.ts';
 import { putOffFields, easeStep } from '../../shared/easeOff.ts';
@@ -427,6 +428,32 @@ async function snoozeBreak(base44: any, task: any, saved: any, owner: any, timeZ
   console.log(`[phoneReport] snooze (not now #${level} today${sameRun ? ', same run' : ''}) on task ${task.id}: break until ${fields.later_until}${judged ? ` (judged ${judged.minutes} min: ${judged.why})` : ' (the table)'}`);
 }
 
+// RIGHT THEN, an alarm that rang out: is there no sign of this person in 3
+// days? The away ceiling's own test and signs (shared/awayCeiling.ts, as
+// cronSmartTaskNudge counts them): opening the app, finishing a task,
+// answering an alarm or reminder (snooze, Later, closing it; not one that
+// just rang out), adding something from outside the app. Read only when the
+// account itself shows nothing recent. Nothing known, or it could not be
+// read: they count as here, so the come-back is not held back by a guess.
+async function noSignLately(svc: any, owner: any, email: string, nowMs: number): Promise<boolean> {
+  const sinceMs = nowMs - AWAY_CEILING_AFTER_MS;
+  const here = (v: any) => { const ms = parseMs(v); return Number.isFinite(ms) && ms >= sinceMs; };
+  const seen = owner?.last_active_at || owner?.signed_up_at || owner?.created_date;
+  if (!seen || here(seen) || here(owner?.day_first_sign_at)) return false;
+  try {
+    const recent = (await svc.Task.filter({ created_by: email, updated_date: { $gte: new Date(sinceMs).toISOString() } }, '-updated_date', 200)) || [];
+    for (const t of recent) {
+      if (t?.status === 'completed' && here(t.completed_at || t.updated_date)) return false;
+      const c = t?.last_alarm_choice;
+      if (c?.choice && c.choice !== 'ignored' && here(c.at)) return false;
+      if (t?.capture_id && here(t.created_date)) return false;
+    }
+  } catch (_) {
+    return false;
+  }
+  return true;
+}
+
 // Every choice made on an alarm or a reminder's notification, one row each,
 // kept as AppEvent 'alarm_choice' (Anna, Oct 19 2026: "make it so that we
 // can't undercount missed alarms"). The task keeps only its last choice and
@@ -789,7 +816,71 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
       fields.onesignal_notification_ids = (task.onesignal_notification_ids || []).filter((id: string) => !gone.has(String(id)));
     }
   }
-  await svc.Task.update(task.id, fields);
+  // RIGHT THEN (shared/rightThen.ts): the alarm at a time they set, or its
+  // come-back, rang out with no answer, or was closed with Home or Back with
+  // none of its buttons used. Asked Nov 30 2026 ("an alarm at a set time that
+  // rings out or is closed with Home/Back: follow the same 5 then 10?"),
+  // Anna: "The answer to your question is yes." So on a task the model judged
+  // has to happen at its time, it rings again 5 minutes after it stopped, and
+  // 10 minutes after that one stops if it goes the same way; then Smart
+  // Reminders has it, as before. Booked the way a Later's come-back is (one
+  // more entry of the task's own reminder list, and the phone's alarm list
+  // sent at once, below), with no break: none was asked for. Not for a Home
+  // or Back the phone itself rings again in 10 minutes (a time set inside
+  // quiet hours: that report is a 'snooze'), not when a come-back is already
+  // on its way, and not for a report that only got here after its come-back
+  // would have rung. Left alone, like the come-backs on notifications
+  // (cronSmartTaskNudge rightThenPass): someone who answered that reminders
+  // aren't helping (one a day); an alarm that just rang out for someone with
+  // no sign of them in 3 days (noSignLately); and a come-back that would land
+  // inside their quiet hours when the time they set was outside them (a time
+  // the app picks never rings in quiet hours). Anything going wrong here
+  // costs only the come-back.
+  let missed: { entry: any; step: number } | null = null;
+  if (RIGHT_THEN_LIVE && (choice === 'ignored' || choice === 'closed') && owner && owner.smart_nudge_one_a_day !== true && !leftOut(task) && taskRingsAsAlarm(task, owner)) {
+    try {
+      const T = ownTimeNear(task, timeZone, atMs, 2 * HOUR_MS, 2 * 60 * 1000);
+      const chain = chainAt(task, T, atMs);
+      let backMs = afterMissed(T, atMs, chain);
+      if (!(backMs > nowMs + 20 * 1000)) backMs = NaN;
+      if (Number.isFinite(backMs)) {
+        const quiet = resolveQuietHours(owner);
+        const inQuiet = (ms: number) => quiet.enabled && isInQuietHours(new Date(ms), quiet.startMin, quiet.endMin, timeZone);
+        if (inQuiet(backMs) && !inQuiet(T)) backMs = NaN;
+      }
+      if (Number.isFinite(backMs) && choice === 'ignored' && await noSignLately(svc, owner, String(task.created_by || email), nowMs)) backMs = NaN;
+      if (Number.isFinite(backMs)) {
+        let yes = rightThenAnswer(task);
+        if (yes === null && judgeDue(task, nowMs)) {
+          // Not read yet (added minutes before its time): read now, and kept.
+          const read = await judgeRightThen(task, owner, T, timeZone, nowMs);
+          fields.right_then = read.stamp;
+          yes = read.yes;
+        }
+        if (yes === true) {
+          const step = chain.fired.length;
+          const entry = await bookRing(base44, task, owner, backMs, ringWords(task, T), step);
+          if (entry) {
+            missed = { entry, step };
+            const list: any[] = Array.isArray(fields.reminder_schedule) ? fields.reminder_schedule : (Array.isArray(task.reminder_schedule) ? task.reminder_schedule : []);
+            const idList: string[] = Array.isArray(fields.onesignal_notification_ids) ? fields.onesignal_notification_ids : (task.onesignal_notification_ids || []);
+            fields.reminder_schedule = [...list, entry].sort((a: any, b: any) => new Date(a?.send_at || 0).getTime() - new Date(b?.send_at || 0).getTime());
+            fields.onesignal_notification_ids = [...idList, entry.notification_id];
+            fields.last_alarm_choice = { ...fields.last_alarm_choice, right_then: step + 1, back_at: entry.send_at };
+          }
+        }
+      }
+    } catch (e) {
+      console.error('[phoneReport] right-then come-back not booked:', (e as any)?.message || e);
+    }
+  }
+  try {
+    await svc.Task.update(task.id, fields);
+  } catch (e) {
+    // Not on the task: taken back down, so nothing is booked that a check-off couldn't cancel.
+    if (missed) await dropRings(base44, [String(missed.entry.notification_id)]);
+    throw e;
+  }
   // A snooze they picked is a "not now" (Anna, Oct 20 2026); Home or Back on a
   // time they set inside quiet hours rings it again on its own, and isn't one.
   if (choice === 'snooze' && !how) {
@@ -798,6 +889,13 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
     } catch (e) {
       console.error('[phoneReport] snooze break not applied:', (e as any)?.message || e);
     }
+  }
+  // RIGHT THEN: the come-back just booked goes onto the phone's alarm list
+  // now, at high priority, so a sleeping phone has it before the minutes are
+  // up. If the list is slow, the come-back's own push asks to ring instead.
+  if (missed && owner) {
+    await pushPhoneAlarms({ ...task, ...fields }, owner, { before: task, changedAt: nowMs, source: 'rightThenMissed', wake: true }).catch(() => {});
+    console.log(`[phoneReport] ${choice}${how ? ` (${how})` : ''} on right-then task ${task.id}: rings again at ${missed.entry.send_at} (come-back ${missed.step + 1} of 2)`);
   }
   if (owner?.id) {
     const userFields: any = { smart_nudge_schedule_dirty: true, smart_nudge_dirty_at: nowIso };
@@ -925,7 +1023,12 @@ Deno.serve(aiServe(async (req) => {
       const chain = chainAt(task, T, nowMs);
       const style = owner && taskRingsAsAlarm(task, owner) ? 'alarm' : 'notification';
       const iso = (ms: number) => new Date(ms).toISOString();
-      const would = Number.isFinite(T) ? afterLater(T, nowMs, chain.fired, style) : null;
+      // as_of (a time, ISO): "what would a Later, or an unanswered alarm, at
+      // that moment do", for trying the rule on a task whose time has gone.
+      const asOfMs = Number.isFinite(Date.parse(String(body?.as_of || ''))) ? Date.parse(String(body.as_of)) : nowMs;
+      const asOfChain = chainAt(task, T, asOfMs);
+      const would = Number.isFinite(T) ? afterLater(T, asOfMs, asOfChain.fired, style) : null;
+      const wouldMissed = style === 'alarm' ? afterMissed(T, asOfMs, asOfChain) : NaN;
       const read = body?.judge === true && Number.isFinite(T) ? await judgeRightThen(task, owner, T, timeZone, nowMs) : null;
       const sampleReads: any[] = [];
       for (const sample of (body?.judge === true && Array.isArray(body?.samples) ? body.samples.slice(0, 12) : [])) {
@@ -951,6 +1054,8 @@ Deno.serve(aiServe(async (req) => {
         gone: chain.fired.map(iso),
         booked: chain.pending.map((p) => iso(p.at)),
         later_now_brings_it_back: would ? would.map(iso) : null,
+        missed_now_brings_it_back: Number.isFinite(wouldMissed) ? iso(wouldMissed) : null,
+        ...(asOfMs !== nowMs ? { as_of: iso(asOfMs) } : {}),
         ...(read ? { read_now: { right_then: read.yes, why: read.why }, shown_to_the_model: rightThenFacts(task, owner, T, timeZone, nowMs) } : {}),
         ...(sampleReads.length ? { samples: sampleReads } : {}),
         note: 'Preview only: nothing was saved, booked or sent.',

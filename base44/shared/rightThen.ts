@@ -27,6 +27,13 @@
 //    Later on that one rings it again in 10. A third Later is the usual
 //    break (cancelTaskNotifications, "Not now"), and counts as the day's
 //    first.
+//  - That alarm ringing out with no answer, or closed with Home or Back with
+//    none of its buttons used, comes back the same way. Asked the same day
+//    ("an alarm at a set time that rings out or is closed with Home/Back:
+//    follow the same 5 then 10?"), Anna: "The answer to your question is yes."
+//    It rings again 5 minutes after it stopped, and 10 minutes after that
+//    one stops if it goes the same way; then Smart Reminders has it, as
+//    before. No break is set, because none was asked for (afterMissed).
 //  - On regular notifications nothing is pressed, so not checking it off is
 //    the Later: not checked off 5 minutes after its time, it comes again; not
 //    checked off 10 minutes after that, once more. Then Smart Reminders takes
@@ -190,6 +197,18 @@ export function afterLater(T: number, tapMs: number, fired: number[], style: 'al
     for (let i = n + 1; i < RIGHT_THEN_STEPS_MIN.length; i++) rings.push(rings[rings.length - 1] + RIGHT_THEN_STEPS_MIN[i] * MIN);
   }
   return rings;
+}
+
+// The alarm at T (or its come-back) rang out with no answer, or was closed
+// with Home or Back, at endedMs: when it rings again. The same steps as a
+// Later, counted from when it stopped (5 minutes after the first, 10 after
+// the second). NaN when both are used up, it wasn't that reminder, or a
+// come-back is already on its way (a Later pressed on the copy it left in
+// the tray got here first): that one stands.
+export function afterMissed(T: number, endedMs: number, chain: Chain): number {
+  if (!chain || chain.pending.length > 0) return NaN;
+  const rings = afterLater(T, endedMs, chain.fired, 'alarm');
+  return rings ? rings[0] : NaN;
 }
 
 // Someone on notifications, a right-then task set for T, nothing of this rule

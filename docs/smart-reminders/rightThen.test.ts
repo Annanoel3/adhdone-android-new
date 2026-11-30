@@ -8,7 +8,7 @@
 // Every line must print "ok"; a FAIL means the rule no longer does what
 // RULES.md says it does.
 import {
-  leftOut, ownTimeNear, chainAt, afterLater, silentRings, heldUntil, rightThenAnswer, judgeDue, judgmentStamp,
+  leftOut, ownTimeNear, chainAt, afterLater, afterMissed, silentRings, heldUntil, rightThenAnswer, judgeDue, judgmentStamp,
   wordingPrint, ringEntry, ringLabel, ownTimeWords, rightThenPrompt, rightThenFacts,
   RIGHT_THEN_KIND, RIGHT_THEN_STEPS_MIN, RIGHT_THEN_WINDOW_MS, RIGHT_THEN_BOOK_AHEAD_MS,
 } from '../../base44/shared/rightThen.ts';
@@ -161,6 +161,21 @@ const withRings = (list: number[], extra: any = {}) => task({ ...extra, reminder
   eq('shown: that it repeats, their notes, their life', [facts.includes('It repeats: daily'), facts.includes('blue bin too'), facts.includes('Works nights.')], [true, true, true]);
   eq('the instructions ask for JSON with the answer', rightThenPrompt().includes('"right_then": true or false'), true);
   eq('the instructions say how to read a phone call', [rightThenPrompt().includes('A call to a person, set for an exact time, is right then'), rightThenPrompt().includes('A call to a business, an office or a service that stays open is any time around then')], [true, true]);
+}
+
+// The alarm nobody answered (rang out, or closed with Home or Back).
+{
+  const at = (list: number[], now: number) => chainAt(withRings(list), T, now);
+  const back = (ms: number, from: number) => (Number.isFinite(ms) ? Math.round((ms - from) / 1000) / 60 : null);
+  eq('rang out a minute after its time: again 5 minutes after it stopped', back(afterMissed(T, T + 1 * MIN, at([], T + 1 * MIN)), T + 1 * MIN), 5);
+  eq('closed with Home 5 seconds in: again in 5 minutes', back(afterMissed(T, T + 5000, at([], T + 5000)), T + 5000), 5);
+  eq('the one that came back rang out too: 10 minutes', back(afterMissed(T, T + 7 * MIN, at([6], T + 7 * MIN)), T + 7 * MIN), 10);
+  eq('both came back and went unanswered: nothing more from this rule', back(afterMissed(T, T + 18 * MIN, at([6, 17], T + 18 * MIN)), T + 18 * MIN), null);
+  eq('one is already on its way (Later pressed on the copy in the tray): it stands', back(afterMissed(T, T + 1 * MIN, at([5], T + 1 * MIN)), T + 1 * MIN), null);
+  eq('an alarm that rang out half an hour before its time: not this rule', back(afterMissed(T, T - 30 * MIN, at([], T - 30 * MIN)), T - 30 * MIN), null);
+  eq('an alarm that rang out 20 minutes after its time: something else', back(afterMissed(T, T + 20 * MIN, at([], T + 20 * MIN)), T + 20 * MIN), null);
+  eq('no time they set: not this rule', back(afterMissed(NaN, T, chainAt(task(), NaN, T)), T), null);
+  eq('lands on a whole second', afterMissed(T, T + 60123, at([], T + 60123)) % 1000, 0);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
