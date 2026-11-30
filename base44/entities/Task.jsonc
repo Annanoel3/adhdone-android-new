@@ -191,7 +191,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Machine-readable reminder kind (week_before, day_before, day_of, own_day_of, night_before, hour_before, \u2026). MUST stay in the schema: the refill cron branches on it, and when it wasn't persisted the cron treated every saved entry as mis-planned and re-booked + cancelled it on every run."
+            "description": "Machine-readable reminder kind (week_before, day_before, day_of, own_day_of, night_before, hour_before, right_then = one of the 5 or 10 minute come-backs of a task that has to happen at its time (shared/rightThen.ts), \u2026). MUST stay in the schema: the refill cron branches on it, and when it wasn't persisted the cron treated every saved entry as mis-planned and re-booked + cancelled it on every run."
           },
           "scheduled": {
             "type": "boolean",
@@ -423,6 +423,10 @@
     "still_want": {
       "type": "object",
       "description": "The one question Smart Reminders asks about a task it has reminded about on 6 days without it getting done (shared/remindedDays.ts, Anna, Nov 29 2026): { asked_at, kind, as, answer, answered_at }. as: how it went out, 'alarm' or 'notification', the way their reminders reach them. kind: 'still_high' (\"Is this still high priority?\" Yes / No, for a high-priority task) or 'still_want' (\"Still want to do this?\" Keep reminding me / Back Burner). answer: 'still_high', 'not_high' (it became medium priority), 'keep' or 'back_burner'. Asked once per task, ever: asked_at is what stops a second ask. cronSmartTaskNudge asks; the stillWant function records the answer. {} = not asked (an object field can't be null)."
+    },
+    "right_then": {
+      "type": "object",
+      "description": "Whether this task has to happen AT the time they set for it, as the model read it (shared/rightThen.ts, Anna, Nov 30 2026): { yes, why, print, at }. yes true = right then (getting things together on the way out, a medicine at its hour, leaving on time); false = the time is only when they wanted the reminder (a chore, a bill). print is a print of the task's words (title, what they typed, description): reworded since, the answer no longer counts and it is read again. No yes = a reading that got no answer, tried again an hour after `at`. Read once per task, when its time is within six hours (cronSmartTaskNudge rightThenPass) or when Later is pressed first (cancelTaskNotifications); a repeating task hands it to its next round. For a right-then task, Later on the reminder at its time brings it back in 5 minutes, then 10, and on regular notifications not checking it off does the same. Those come-backs are entries of kind 'right_then' in reminder_schedule. Never read for an event, a birthday, a step, a rhythm or a task with no time they set."
     },
     "notes_worthy": {
       "type": "boolean",

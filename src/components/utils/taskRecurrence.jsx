@@ -449,6 +449,10 @@ async function makeNextCopy(task, opts = {}) {
     // next one doesn't wait to be sorted again.
     task_family: task.task_family || null,
     typical_minutes: task.typical_minutes || null,
+    // The model's reading of whether it has to happen at its time (RIGHT
+    // THEN, shared/rightThen.ts): the same words every round, so the answer
+    // goes with them and no round is read again.
+    ...(task.right_then && typeof task.right_then === 'object' ? { right_then: task.right_then } : {}),
     // Part of what the event is, so every round keeps it: how long it runs
     // when it has no end time (shared/leaveOrigin.ts only, never shown) and
     // whether it means going somewhere (the row's "Add the address" line).

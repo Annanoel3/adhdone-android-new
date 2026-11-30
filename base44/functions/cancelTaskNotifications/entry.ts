@@ -1,3 +1,4 @@
+// Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free.
 // Nov 27 2026 (midday): FRESH PUSH ADDRESS. When a notification to a phone has been refused by Google's push service since that phone's last 12-hour check, the answer to its next check carries fresh_push_address: true, and the Android build after 49 throws its push address away and gets a new one (PushHealthWorker); builds before ignore the word. The check also keeps an 8-character one-way tag of the address before and after (never the address), so a phone that keeps handing over a refused address can be seen.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Nov 16 2026 (late): the off switch for the phone's new alarm screen (Android build 49: a big round Done, a Later bar that has to be held; Anna: "Your design is good too"). The answers to the phone's own reports (the 12-hour check-in, and a choice made on an alarm) now carry alarm_screen, "classic" or "new" (shared/alarmScreen.ts: User.alarm_screen for one person, a constant for everyone). Builds before 49 ignore the extra word; nothing else changes. Re-saved once more for the bundled shared/reminderTitle.ts: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text").
@@ -36,7 +37,9 @@ import { ledgerCancel } from '../../shared/sendLedger.ts';
 import { userTimeZone, resolveQuietHours, localMinutesOfDay } from '../../shared/quietHours.ts';
 import { judgeBreakMinutes, BREAK_MIN_MINUTES } from '../../shared/notNowBreak.ts';
 import { alarmScreenFor } from '../../shared/alarmScreen.ts';
-import { pushPhoneAlarms, phoneAlarmsFor } from '../../shared/reminderTitle.ts';
+import { pushPhoneAlarms, phoneAlarmsFor, taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
+import { leftOut, ownTimeNear, chainAt, afterLater, rightThenAnswer, judgeDue, rightThenFacts, RIGHT_THEN_KIND } from '../../shared/rightThen.ts';
+import { judgeRightThen, bookRing, dropRings, ringWords, stepMinutes } from '../../shared/rightThenJudge.ts';
 import { judgeAlarmPairs } from '../../shared/runTaskParse.ts';
 import { putOffFields, easeStep } from '../../shared/easeOff.ts';
 import { repairMissingRepeatsAs } from '../../shared/nextCopy.ts';
@@ -54,6 +57,11 @@ import { aiServe } from '../../shared/aiPerson.ts';
 // moves to the break's end, the nudge planner is told its plan is out of date,
 // and the phone gets the task's alarm list without the break's alarms.
 const LATER_BREAK_MS = 3 * 60 * 60 * 1000;
+// RIGHT THEN (shared/rightThen.ts has the rule and Anna's words, Nov 30
+// 2026): Later on the reminder at a time they set, for a task the model
+// judged has to happen at that time, brings it back in 5 minutes, then 10.
+// Off: every Later gets the usual break, exactly as before.
+const RIGHT_THEN_LIVE = true;
 // "Done for the day" ends at their morning: when their quiet hours end
 // (08:00 unless they changed it), next one coming, never less than three hours.
 
@@ -232,7 +240,7 @@ function tapTime(body: any, nowMs: number): number {
 // without the break's alarms. keepSnooze: a snooze is waiting on the phone,
 // and an empty list would take it off (AlarmScheduler.replaceTask), so then
 // nothing is sent and the phone's next sync tidies up.
-async function breakTask(base44: any, task: any, owner: any, untilMs: number, nowMs: number, extra: any, source: string, keepSnooze: boolean) {
+async function breakTask(base44: any, task: any, owner: any, untilMs: number, nowMs: number, extra: any, source: string, keepSnooze: boolean, also: { add?: any[]; dropIds?: string[]; wake?: boolean } = {}) {
   const appId = String(Deno.env.get('ONESIGNAL_APP_ID') || '').trim();
   const restKey = String(Deno.env.get('ONESIGNAL_REST_API_KEY') || '').trim();
   // A tap that only reached us after its break was over: nothing to cancel or move.
@@ -254,6 +262,9 @@ async function breakTask(base44: any, task: any, owner: any, untilMs: number, no
     const at = new Date(e?.send_at || 0).getTime();
     if (e?.notification_id && !String(e.notification_id).startsWith('planned_') && at > nowMs && at < untilMs) dropIds.add(String(e.notification_id));
   }
+  // RIGHT THEN: come-backs still booked that this Later replaces, wherever
+  // they fall (one after the break's end would ring into what they just asked for).
+  for (const id of also.dropIds || []) if (id) dropIds.add(String(id));
   let cancelled = 0;
   if (appId && restKey) {
     for (const id of dropIds) {
@@ -274,6 +285,13 @@ async function breakTask(base44: any, task: any, owner: any, untilMs: number, no
   if (ids.length !== (task.onesignal_notification_ids || []).length) fields.onesignal_notification_ids = ids;
   const schedule = (Array.isArray(task.reminder_schedule) ? task.reminder_schedule : []).filter((e: any) => !(e?.notification_id && dropIds.has(String(e.notification_id))));
   if (schedule.length !== (task.reminder_schedule || []).length) fields.reminder_schedule = schedule;
+  // RIGHT THEN: the come-backs just booked join the task's reminder list, the
+  // way a reminder they add themselves does (the list, and its id beside it).
+  const added = (also.add || []).filter((e: any) => e?.send_at);
+  if (added.length) {
+    fields.reminder_schedule = [...schedule, ...added].sort((a: any, b: any) => new Date(a.send_at).getTime() - new Date(b.send_at).getTime());
+    fields.onesignal_notification_ids = [...ids, ...added.map((e: any) => e.notification_id).filter(Boolean)];
+  }
   if (isRhythm) {
     fields.onesignal_notification_ids = [];
     fields.last_scheduled_until = null;
@@ -293,7 +311,7 @@ async function breakTask(base44: any, task: any, owner: any, untilMs: number, no
   if (owner) {
     const after = { ...task, ...fields };
     if (!keepSnooze || phoneAlarmsFor(after, owner, nowMs).length > 0) {
-      await pushPhoneAlarms(after, owner, { before: task, changedAt: nowMs, source });
+      await pushPhoneAlarms(after, owner, { before: task, changedAt: nowMs, source, wake: also.wake === true });
     }
   }
   return { fields, cancelled };
@@ -315,25 +333,77 @@ async function applyLaterBreak(base44: any, task: any, body: any, _appId: string
   const owner = owners?.[0] || null;
   const timeZone = (typeof body?.timezone === 'string' && body.timezone.trim()) || userTimeZone(owner);
   const notNow = notNowLevel(task, timeZone, tapMs);
-  const judged = await judgedBreak(base44, task, owner, timeZone, tapMs, nowMs, notNow.level, notNow.day, 'later', tapMs);
-  const untilMs = notNowUntil(task, timeZone, tapMs, owner, notNow.level, judged ? judged.minutes : null);
+  const usualBreak = () => judgedBreak(base44, task, owner, timeZone, tapMs, nowMs, notNow.level, notNow.day, 'later', tapMs);
+  let judged: { minutes: number; why: string } | null = null;
+
+  // RIGHT THEN (shared/rightThen.ts; Anna, Nov 30 2026). Was this Later
+  // pressed on the reminder at a time they set (or on its come-back), on a
+  // task the model judged has to happen at that time? Then it comes back in
+  // 5 minutes, and after a second Later in 10: booked here as entries of the
+  // task's own reminder list, and the break ends the moment the first one
+  // rings. Both used up, pressed too long after its ring, a tap that only
+  // reached us after its come-back would have rung, or it could not be
+  // booked: the usual break below, exactly as before.
+  let quick: { entries: any[]; step: number } | null = null;
+  let stamp: any = null;
+  const T = RIGHT_THEN_LIVE && owner && !leftOut(task) ? ownTimeNear(task, timeZone, tapMs, 2 * HOUR_MS, 2 * 60 * 1000) : NaN;
+  const chain = chainAt(task, T, tapMs);
+  let rings = Number.isFinite(T) ? afterLater(T, tapMs, chain.fired, taskRingsAsAlarm(task, owner) ? 'alarm' : 'notification') : null;
+  if (rings && !(rings[0] > nowMs + 20 * 1000)) rings = null;
+  if (rings) {
+    let yes = rightThenAnswer(task);
+    if (yes === null && judgeDue(task, nowMs)) {
+      // Not read yet (added minutes before its time): read now, next to the
+      // usual judgment, so the phone's answer doesn't wait for one after the other.
+      const [b, r] = await Promise.all([usualBreak(), judgeRightThen(task, owner, T, timeZone, nowMs)]);
+      judged = b;
+      stamp = r.stamp;
+      yes = r.yes;
+    }
+    if (yes === true) {
+      const words = ringWords(task, T);
+      const entries: any[] = [];
+      for (let i = 0; i < rings.length; i++) {
+        const e = await bookRing(base44, task, owner, rings[i], words, chain.fired.length + i);
+        if (!e) break;
+        entries.push(e);
+      }
+      if (entries.length) quick = { entries, step: chain.fired.length };
+    }
+  }
+  if (!quick && !judged) judged = await usualBreak();
+
+  const untilMs = quick
+    ? new Date(quick.entries[0].send_at).getTime()
+    : notNowUntil(task, timeZone, tapMs, owner, notNow.level, judged ? judged.minutes : null);
+  const quickMinutes = quick ? stepMinutes(quick.step) : 0;
   const extra: any = {
     later_count: (task.later_count || 0) + 1,
-    not_now_day: notNow.day,
-    not_now_count: notNow.level,
+    // A right-then come-back is not one of the day's "not now"s: the Later
+    // after both are used gets the day's first usual break, not its third.
+    ...(quick ? {} : { not_now_day: notNow.day, not_now_count: notNow.level }),
     last_alarm_choice: {
       choice: 'later', at: new Date(tapMs).toISOString(), until: new Date(untilMs).toISOString(),
-      // JUDGED LENGTH: what it chose and why, for reading back later.
-      ...(judged ? { break_minutes: judged.minutes, break_why: judged.why } : {}),
+      ...(quick
+        ? { right_then: quick.step + 1, break_minutes: quickMinutes, break_why: `It has to happen at its time, so it comes back in ${quickMinutes} minutes.` }
+        // JUDGED LENGTH: what it chose and why, for reading back later.
+        : (judged ? { break_minutes: judged.minutes, break_why: judged.why } : {})),
     },
+    // A reading made just now is kept with the task.
+    ...(stamp ? { right_then: stamp } : {}),
   };
   if (reportId) extra.alarm_report_ids = [...seenIds, reportId].slice(-20);
   // Later counts as putting it off (Anna, Oct 22 2026): put off on 3
   // different days, it moves to an eased plan (shared/easeOff.ts).
   Object.assign(extra, putOffFields(task, tapMs, timeZone));
   Object.assign(extra, await easeStep({ ...task, ...extra }, owner, nowMs).catch(() => ({})));
-  const { fields, cancelled } = await breakTask(base44, task, owner, untilMs, nowMs, extra, 'laterBreak', false);
-  console.log(`[cancelTaskNotifications] Later (not now #${notNow.level} today) for task ${task.id}: break until ${fields.later_until}${judged ? ` (judged ${judged.minutes} min: ${judged.why})` : ' (the table)'}, ${cancelled} push(es) cancelled`);
+  // Whatever of the come-backs was still booked is replaced by this Later.
+  const replaced = [...chain.pending, ...chain.stale].map((p) => p.id).filter(Boolean);
+  const { fields, cancelled } = await breakTask(base44, task, owner, untilMs, nowMs, extra, 'laterBreak', false,
+    quick ? { add: quick.entries, dropIds: replaced, wake: true } : { dropIds: replaced });
+  console.log(quick
+    ? `[cancelTaskNotifications] Later on a right-then task ${task.id} (come-back ${quick.step + 1} of 2): back in ${quickMinutes} min at ${fields.later_until}${quick.entries.length > 1 ? `, and again at ${quick.entries[1].send_at} if it isn't checked off` : ''}, ${cancelled} push(es) cancelled`
+    : `[cancelTaskNotifications] Later (not now #${notNow.level} today) for task ${task.id}: break until ${fields.later_until}${judged ? ` (judged ${judged.minutes} min: ${judged.why})` : ' (the table)'}, ${cancelled} push(es) cancelled`);
   return { success: true, taskId: task.id, later_until: fields.later_until, canceledCount: cancelled };
 }
 
@@ -706,6 +776,19 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
   // different days, the task moves to an eased plan (shared/easeOff.ts).
   Object.assign(fields, putOffFields(task, atMs, timeZone));
   Object.assign(fields, await easeStep({ ...task, ...fields }, owner, nowMs).catch(() => ({})));
+  // RIGHT THEN (shared/rightThen.ts): a snooze they picked is their own
+  // answer to "when", so whatever of the 5 / 10 minute come-backs was still
+  // booked is taken down. (Home or Back ringing it again on its own isn't one.)
+  if (choice === 'snooze' && !how) {
+    const list: any[] = Array.isArray(task.reminder_schedule) ? task.reminder_schedule : [];
+    const ahead = (e: any) => e?.kind === RIGHT_THEN_KIND && new Date(e.send_at || 0).getTime() > nowMs;
+    const gone = new Set<string>(list.filter(ahead).map((e: any) => String(e.notification_id || '')).filter(Boolean));
+    if (list.some(ahead)) {
+      await dropRings(base44, [...gone]);
+      fields.reminder_schedule = list.filter((e: any) => !ahead(e));
+      fields.onesignal_notification_ids = (task.onesignal_notification_ids || []).filter((id: string) => !gone.has(String(id)));
+    }
+  }
   await svc.Task.update(task.id, fields);
   // A snooze they picked is a "not now" (Anna, Oct 20 2026); Home or Back on a
   // time they set inside quiet hours rings it again on its own, and isn't one.
@@ -820,6 +903,42 @@ Deno.serve(aiServe(async (req) => {
         why: judged ? judged.why : null,
         break_minutes: minutesTo(notNowUntil(task, timeZone, nowMs, owner, level, judged ? judged.minutes : null)),
         note: 'Preview only: nothing was changed.',
+      });
+    }
+
+    // Owner check of RIGHT THEN ({ taskId, mode: 'right_then_preview' }, admin
+    // only): where this task stands. Whether the rule can apply to it, the
+    // time they set, the model's answer on file, what is booked and what has
+    // gone, and what a Later pressed right now would do. Free: nothing is
+    // read by the model, changed, booked or cancelled. With judge: true the
+    // model reads the task once (a fraction of a cent) and its answer is
+    // shown, not saved.
+    if (body?.mode === 'right_then_preview') {
+      if (isInternal || me?.role !== 'admin') return Response.json({ success: false, error: 'Not allowed' }, { status: 403 });
+      const nowMs = Date.now();
+      const owners = await base44.asServiceRole.entities.User.filter({ email: task.created_by }).catch(() => []);
+      const owner = owners?.[0] || null;
+      const timeZone = userTimeZone(owner);
+      const T = ownTimeNear(task, timeZone, nowMs, 2 * HOUR_MS, 7 * 24 * HOUR_MS);
+      const chain = chainAt(task, T, nowMs);
+      const style = owner && taskRingsAsAlarm(task, owner) ? 'alarm' : 'notification';
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const would = Number.isFinite(T) ? afterLater(T, nowMs, chain.fired, style) : null;
+      const read = body?.judge === true && Number.isFinite(T) ? await judgeRightThen(task, owner, T, timeZone, nowMs) : null;
+      return Response.json({
+        success: true,
+        preview: true,
+        live: RIGHT_THEN_LIVE,
+        left_out: leftOut(task) || null,
+        their_time: Number.isFinite(T) ? iso(T) : null,
+        reminders_arrive_as: style,
+        answer_on_file: rightThenAnswer(task),
+        kept: task.right_then || null,
+        gone: chain.fired.map(iso),
+        booked: chain.pending.map((p) => iso(p.at)),
+        later_now_brings_it_back: would ? would.map(iso) : null,
+        ...(read ? { read_now: { right_then: read.yes, why: read.why }, shown_to_the_model: rightThenFacts(task, owner, T, timeZone, nowMs) } : {}),
+        note: 'Preview only: nothing was saved, booked or sent.',
       });
     }
 

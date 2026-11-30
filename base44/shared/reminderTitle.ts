@@ -422,7 +422,7 @@ export function platformTimeMs(v: any): number {
 export async function pushPhoneAlarms(
   task: any,
   owner: any,
-  opts: { before?: any; changedAt?: number; source?: string } = {}
+  opts: { before?: any; changedAt?: number; source?: string; wake?: boolean } = {}
 ): Promise<'sent' | 'unchanged' | 'skipped' | 'failed'> {
   const source = opts.source || 'server';
   try {
@@ -469,7 +469,10 @@ export async function pushPhoneAlarms(
         // nothing — real reminders then arrive late (see onTaskUpdate's drop
         // push). A sleeping phone may get a changed alarm time a little late;
         // the app also re-syncs alarms on every open.
-        priority: removesSoon ? 10 : 5,
+        // `wake` (RIGHT THEN, shared/rightThen.ts): the list carries an alarm
+        // only minutes away that the phone doesn't have yet, so it goes at
+        // high priority too. Only that caller asks for it.
+        priority: removesSoon || opts.wake === true ? 10 : 5,
         // Six hours. A late copy is harmless: the phone keeps the newest list.
         ttl: 6 * 60 * 60,
         data: { set_alarms_task: task.id, alarms: alarmListJson(after), changed_at: changedAt },

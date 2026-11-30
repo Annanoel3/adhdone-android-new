@@ -26,6 +26,9 @@ const KEEP = [
   'recurrence_days', 'recurrence_nth_weekday', 'reminder_wish', 'alert_style', 'quiet_hours_exempt',
   'pictures', 'prep_questions', 'typical_minutes',
   'task_family', 'original_input',
+  // The model's reading of whether it has to happen at its time (RIGHT THEN,
+  // shared/rightThen.ts): it belongs to the words, and the copy has the same words.
+  'right_then',
   // What the event is: how long it usually runs (shared/leaveOrigin.ts only,
   // never shown) and whether it means going somewhere (the address line).
   'event_guess_minutes', 'goes_somewhere',
