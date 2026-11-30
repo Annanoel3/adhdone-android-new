@@ -160,6 +160,7 @@ const withRings = (list: number[], extra: any = {}) => task({ ...extra, reminder
   eq('shown: the time they set, in their own time', facts.includes('The time they set: Monday, Nov 30') && facts.includes('8:40 AM'), true);
   eq('shown: that it repeats, their notes, their life', [facts.includes('It repeats: daily'), facts.includes('blue bin too'), facts.includes('Works nights.')], [true, true, true]);
   eq('the instructions ask for JSON with the answer', rightThenPrompt().includes('"right_then": true or false'), true);
+  eq('the instructions say how to read a phone call', [rightThenPrompt().includes('A call to a person, set for an exact time, is right then'), rightThenPrompt().includes('A call to a business, an office or a service that stays open is any time around then')], [true, true]);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

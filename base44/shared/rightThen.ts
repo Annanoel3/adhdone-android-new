@@ -264,9 +264,11 @@ export function ownTimeWords(task: any, T: number): { title: string; body: strin
 export function rightThenPrompt(): string {
   return `You help ADHDone, a to-do app for people with ADHD. Someone put a clock time on one task. Decide which of two kinds of task it is.
 
-RIGHT THEN: the thing itself has to happen at that time, or within a few minutes of it. If it slips half an hour, the moment is gone or something goes wrong. Gathering what they need on the way out the door. Leaving for somewhere. Taking a medicine at its hour. Starting or joining something that begins then. Taking something out or switching something off before it spoils, burns or overflows. Being ready when someone arrives.
+RIGHT THEN: the thing itself has to happen at that time, or within a few minutes of it. If it slips half an hour, the moment is gone or something goes wrong. Gathering what they need on the way out the door. Leaving for somewhere. Taking a medicine at its hour. Starting or joining something that begins then. Taking something out or switching something off before it spoils, burns or overflows. Being ready when someone arrives. Calling or meeting a person who is expecting it then.
 
 ANY TIME AROUND THEN: the time is only when they want to be reminded. The thing can be done half an hour or an hour later and nothing is lost. A chore. Paying a bill. An errand. Calling a place that stays open. Working on something. A routine with no fixed hour.
+
+A PHONE CALL takes care, because the words often leave out whether anyone is waiting for it. A call to a person, set for an exact time, is right then: they may have arranged that time with that person. It is any time around then only when the words show the time is loose ("sometime this afternoon", "when I get a chance"). A call to a business, an office or a service that stays open is any time around then, unless the words say a time was arranged with them or that they are about to close.
 
 Judge it the way a good personal assistant would, from what the task actually is and the words they used. Use judgment, not keywords. How far away the time is does not decide it: something set for next month can be right then, and something set for five minutes from now can be any time around then. What decides it is what happens if the thing is done half an hour late. When nothing is lost by that, answer false.
 
