@@ -912,19 +912,33 @@ Deno.serve(aiServe(async (req) => {
     // gone, and what a Later pressed right now would do. Free: nothing is
     // read by the model, changed, booked or cancelled. With judge: true the
     // model reads the task once (a fraction of a cent) and its answer is
-    // shown, not saved.
+    // shown, not saved. With judge: true and samples: [{ title, said,
+    // repeats?, in_hours? }] it also reads up to 12 made-up tasks the same
+    // way (one reading each), to try the instructions on.
     if (body?.mode === 'right_then_preview') {
       if (isInternal || me?.role !== 'admin') return Response.json({ success: false, error: 'Not allowed' }, { status: 403 });
       const nowMs = Date.now();
       const owners = await base44.asServiceRole.entities.User.filter({ email: task.created_by }).catch(() => []);
       const owner = owners?.[0] || null;
       const timeZone = userTimeZone(owner);
-      const T = ownTimeNear(task, timeZone, nowMs, 2 * HOUR_MS, 7 * 24 * HOUR_MS);
+      const T = ownTimeNear(task, timeZone, nowMs, 30 * 24 * HOUR_MS, 30 * 24 * HOUR_MS);
       const chain = chainAt(task, T, nowMs);
       const style = owner && taskRingsAsAlarm(task, owner) ? 'alarm' : 'notification';
       const iso = (ms: number) => new Date(ms).toISOString();
       const would = Number.isFinite(T) ? afterLater(T, nowMs, chain.fired, style) : null;
       const read = body?.judge === true && Number.isFinite(T) ? await judgeRightThen(task, owner, T, timeZone, nowMs) : null;
+      const sampleReads: any[] = [];
+      for (const sample of (body?.judge === true && Array.isArray(body?.samples) ? body.samples.slice(0, 12) : [])) {
+        const made = {
+          title: String(sample?.title || '').slice(0, 200),
+          original_input: String(sample?.said || '').slice(0, 400),
+          urgency: 'medium',
+          recurrence_pattern: sample?.repeats ? String(sample.repeats).slice(0, 20) : 'none',
+        };
+        const at = nowMs + (Number(sample?.in_hours) > 0 ? Number(sample.in_hours) : 2) * HOUR_MS;
+        const got = await judgeRightThen(made, null, at, timeZone, nowMs);
+        sampleReads.push({ title: made.title, right_then: got.yes, why: got.why });
+      }
       return Response.json({
         success: true,
         preview: true,
@@ -938,6 +952,7 @@ Deno.serve(aiServe(async (req) => {
         booked: chain.pending.map((p) => iso(p.at)),
         later_now_brings_it_back: would ? would.map(iso) : null,
         ...(read ? { read_now: { right_then: read.yes, why: read.why }, shown_to_the_model: rightThenFacts(task, owner, T, timeZone, nowMs) } : {}),
+        ...(sampleReads.length ? { samples: sampleReads } : {}),
         note: 'Preview only: nothing was saved, booked or sent.',
       });
     }
