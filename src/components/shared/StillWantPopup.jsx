@@ -13,20 +13,35 @@ import { refreshAlarms } from "@/components/utils/widgetBridge";
 // one question in place of a reminder (DAYS OF REMINDERS, STILL NOT DONE there):
 //   a high-priority task:  "Is this still high priority?"  Yes / No
 //   any other task:        "Still want to do this?"        Keep reminding me / Back Burner
-// The notification's own buttons answer it without this popup (OneSignalInit).
-// A tap on the notification itself, or a phone that doesn't pass the button
-// on (the iPhone), opens the app at /Home?stillWant=<task id>, and this asks
-// the same question. After a No to "still high priority?" the task is medium
-// priority and this offers the Back Burner (stillStep=shelve). Every answer
-// is saved by the stillWant function; closing the popup changes nothing.
+// It reaches them the way their reminders do (Anna, Nov 29 2026: "Day 7
+// question should go out on alarms if the user is on alarms and should go out
+// on a notification if the user is on notifications").
+// As a notification: its own buttons answer it without this popup
+// (OneSignalInit). A tap on the notification itself, or a phone that doesn't
+// pass the button on (the iPhone), opens the app at /Home?stillWant=<task id>,
+// and this asks the same question.
+// As a full-screen alarm: the two answers are on the alarm screen, and each
+// opens the app at /Home?stillWant=<task id>&stillAnswer=<answer>. That is
+// saved here straight away, with no popup (the way RemindersHelpingPopup
+// saves a Yes / No from its alarm). Not saved: this asks instead.
+// After a No to "still high priority?" the task is medium priority and this
+// offers the Back Burner (stillStep=shelve). Every answer is saved by the
+// stillWant function; closing the popup changes nothing.
 export const STILL_WANT_PARAM = "stillWant";
 export const STILL_WANT_STEP = "stillStep";
+export const STILL_WANT_ANSWER = "stillAnswer";
+const ANSWERS = ["keep", "back_burner", "still_high", "not_high"];
+
+// One save per tap on the alarm, even if the page is rebuilt around it while it saves.
+let lastDirect = "";
 
 // What happens now, said once the answer is saved.
 function sayWhatHappens(r, answer) {
   if (r?.gone) return;
   if (r?.changed === false) {
-    toast({ title: "You already answered this one", duration: 3000 });
+    // Nothing changed. Said only when an answer was already in (not when the
+    // task was finished or parked in the meantime).
+    if (r.answer) toast({ title: "You already answered this one", duration: 3000 });
     return;
   }
   if (answer === "back_burner") {
@@ -73,6 +88,9 @@ export default function StillWantPopup({ theme, specialMode }) {
   const params = new URLSearchParams(location.search);
   const taskId = params.get(STILL_WANT_PARAM) || "";
   const wantsShelve = params.get(STILL_WANT_STEP) === "shelve";
+  // An answer tapped on the alarm screen.
+  const tapped = params.get(STILL_WANT_ANSWER) || "";
+  const direct = taskId && ANSWERS.includes(tapped) ? tapped : "";
   // What is on screen: { taskId, title, kind, step: 'ask' | 'shelve' }.
   const [card, setCard] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,9 +100,10 @@ export default function StillWantPopup({ theme, specialMode }) {
   // (a navigation while it's open could remount the page around it).
   const dropParams = () => {
     const p = new URLSearchParams(window.location.search);
-    if (!p.has(STILL_WANT_PARAM) && !p.has(STILL_WANT_STEP)) return;
+    if (!p.has(STILL_WANT_PARAM) && !p.has(STILL_WANT_STEP) && !p.has(STILL_WANT_ANSWER)) return;
     p.delete(STILL_WANT_PARAM);
     p.delete(STILL_WANT_STEP);
+    p.delete(STILL_WANT_ANSWER);
     const rest = p.toString();
     navigate(`${window.location.pathname}${rest ? `?${rest}` : ""}`, { replace: true, state: location.state });
   };
@@ -93,7 +112,8 @@ export default function StillWantPopup({ theme, specialMode }) {
   // still waiting (answered with a button or on another phone already, or the
   // task finished meanwhile: nothing to show).
   useEffect(() => {
-    if (!taskId) return;
+    // An answer from the alarm screen is saved first (below).
+    if (!taskId || direct) return;
     const key = `${taskId}|${wantsShelve ? "shelve" : "ask"}|${location.key}`;
     if (checkedKey.current === key) return;
     checkedKey.current = key;
@@ -105,7 +125,25 @@ export default function StillWantPopup({ theme, specialMode }) {
         else dropParams();
       })
       .catch(() => dropParams());
-  }, [taskId, wantsShelve, location.key]);
+  }, [taskId, wantsShelve, direct, location.key]);
+
+  // An answer tapped on the alarm screen: saved straight away. A No to "still
+  // high priority?" goes on to the Back Burner offer. One that couldn't be
+  // saved comes off the address, and the popup asks instead.
+  useEffect(() => {
+    if (!direct) return;
+    const key = `${taskId}|${direct}|${location.key}`;
+    if (lastDirect === key) return;
+    lastDirect = key;
+    answerStillWant(taskId, direct).then((r) => {
+      const offer = !!r && direct === "not_high" && r.offer_back_burner;
+      if (r && !offer) { dropParams(); return; }
+      const p = new URLSearchParams(window.location.search);
+      p.delete(STILL_WANT_ANSWER);
+      if (offer) p.set(STILL_WANT_STEP, "shelve");
+      navigate(`${window.location.pathname}?${p.toString()}`, { replace: true, state: location.state });
+    });
+  }, [taskId, direct, location.key]);
 
   // It's the answer to a notification they just tapped: up as soon as the screen is free.
   const shown = usePopupTurn(!!card, { reactive: true, name: "StillWantPopup" });

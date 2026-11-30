@@ -94,7 +94,7 @@ import { lean } from '../../shared/aiCost.ts';
 import { setAiPerson, setAiTest, aiServe } from '../../shared/aiPerson.ts';
 import { testGate } from '../../shared/testBudget.ts';
 import { awayCeiling as awayCeilingOf, awayDays, smartSentOn } from '../../shared/awayCeiling.ts';
-import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
+import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, questionRings, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
 
 // lean (shared/aiCost.ts) counts tokens per feature and marks the brief as
 // the part of the request OpenAI keeps and reuses (Anna, Nov 22 2026:
@@ -230,7 +230,10 @@ const REMINDED_DAYS_LIVE = true;
 // to someone whose app has told the server it can answer it
 // (User.still_want_ready, set by the app once it carries the buttons'
 // handler and the popup; the stillWant function records the answer), so
-// nobody gets buttons that do nothing. Off: day 7 is one more held day.
+// nobody gets buttons that do nothing. It reaches them the way their
+// reminders do: an alarm for someone on alarms, a notification for anyone
+// else (questionRings, STILL_WANT_ALARM_FROM_BUILD). Off: day 7 is one more
+// held day.
 const STILL_WANT_LIVE = true;
 const STILL_WANT_TITLE = 'Still want to do this?';
 const STILL_HIGH_TITLE = 'Is this still high priority?';
@@ -273,6 +276,10 @@ const HELP_PAUSE_IF_AWAY_MS = 2 * DAY_MS;
 // alarms whose phone runs this build or later (PushFilter.ringOnArrival reads
 // the push's own buttons from build 44); everyone else gets the push.
 const HELP_ALARM_FROM_BUILD = 44;
+// The day-7 question (DAYS OF REMINDERS, STILL NOT DONE) rings the same way
+// for someone on alarms, so from the same build: its two answers are read off
+// the notification the same way.
+const STILL_WANT_ALARM_FROM_BUILD = HELP_ALARM_FROM_BUILD;
 // No answer this long after the question: asked once more (a plain push).
 const HELP_ASK_AGAIN_MS = 3 * DAY_MS;
 // Sent nudges are kept this long (for "last nudged 3 days ago"), then dropped.
@@ -764,6 +771,8 @@ Deno.serve(aiServe(async (req) => {
             title: String(t.title || '').slice(0, 60),
             ...remindedState(t, subtasksByParent[t.id] || [], { todayStr: dayOfP(nowMs), dayOf: dayOfP, dateMs: taskDateMs(t) }),
             kept: readRun(t),
+            // How its day-7 question would reach them: the way their reminders do.
+            question_as: questionRings(t, user, STILL_WANT_ALARM_FROM_BUILD) ? 'alarm' : 'notification',
           })),
           can_be_asked_still_want: STILL_WANT_LIVE && user.still_want_ready === true,
           note: 'Preview only: nothing was saved or sent.',
@@ -2056,10 +2065,17 @@ Deno.serve(aiServe(async (req) => {
         }
         // DAY 7 (same rule): six reminded days behind it and never asked,
         // so this one goes out as the question instead of the planner's
-        // words, at the moment the planner picked: a regular notification
-        // (never an alarm), "Is this still high priority?" Yes / No for a
-        // high-priority task, "Still want to do this?" Keep reminding me /
-        // Back Burner for any other. Only for a nudge about this one task,
+        // words, at the moment the planner picked: "Is this still high
+        // priority?" Yes / No for a high-priority task, "Still want to do
+        // this?" Keep reminding me / Back Burner for any other. It reaches
+        // them the way their reminders do (Anna, Nov 29 2026: "Day 7 question
+        // should go out on alarms if the user is on alarms and should go out
+        // on a notification if the user is on notifications"): a full-screen
+        // alarm with the two answers on it when this task rings as an alarm
+        // for them (questionRings: the task's own alarm switch, else their
+        // setting), a regular notification otherwise. How that day's reminder
+        // would have come (the eased plan's quiet notice, a light mention)
+        // plays no part. Only for a nudge about this one task,
         // and only on a phone whose app can answer it. Recorded on the task
         // BEFORE it goes, so a save that fails can never ask twice; undone if
         // the push doesn't go. If it can't be recorded, the planner's
@@ -2067,15 +2083,18 @@ Deno.serve(aiServe(async (req) => {
         if (heldNow?.capped && heldNow.askDue && heldNow.ask && heldTask && STILL_WANT_LIVE && user.still_want_ready === true && referencedIds.length === 1) {
           const askedIso = now.toISOString();
           const askTitle = heldNow.ask === 'still_high' ? STILL_HIGH_TITLE : STILL_WANT_TITLE;
+          // Read from the copy of the task taken a moment ago (LAST LOOK).
+          const askRings = questionRings(heldTask, user, STILL_WANT_ALARM_FROM_BUILD);
+          const askAs = askRings ? 'alarm' : 'notification';
           let marked = false;
           try {
-            await base44.asServiceRole.entities.Task.update(heldTask.id, { still_want: { asked_at: askedIso, kind: heldNow.ask } });
+            await base44.asServiceRole.entities.Task.update(heldTask.id, { still_want: { asked_at: askedIso, kind: heldNow.ask, as: askAs } });
             marked = true;
           } catch (e: any) {
             console.error(`[SMART NUDGE] Could not record the "${askTitle}" question for ${email}, sending the reminder instead:`, e?.message || e);
           }
           if (marked) {
-            const asked = await sendStillWantPush(email, heldTask, heldNow.ask, askedIso);
+            const asked = await sendStillWantPush(email, heldTask, heldNow.ask, askedIso, askRings);
             if (asked && asked !== UNSUBSCRIBED) {
               // In the send ledger, which is where the planner's list of the
               // day's notifications comes from, it reads as the app's own.
@@ -2086,16 +2105,16 @@ Deno.serve(aiServe(async (req) => {
               newLog.push({ k: entryKey(entry), at: askedIso, skip: 'asked_instead' });
               // Counts as today's Smart Reminder (one a day, the away ceiling).
               newLog.push({ k: `still_want|${heldTask.id}|${askedIso}`, at: askedIso, task_id: heldTask.id, type: 'still_want' });
-              if (nudgedTask) nudgedTask.still_want = { asked_at: askedIso, kind: heldNow.ask };
+              if (nudgedTask) nudgedTask.still_want = { asked_at: askedIso, kind: heldNow.ask, as: askAs };
               await base44.asServiceRole.entities.AppEvent.create({
                 event: 'still_want_sent',
                 user_email: String(email || '').toLowerCase(),
-                props: { task_id: heldTask.id, kind: heldNow.ask, days: heldNow.days, at: askedIso },
+                props: { task_id: heldTask.id, kind: heldNow.ask, as: askAs, days: heldNow.days, at: askedIso },
               }).catch((e: any) => console.error(`[SMART NUDGE] Could not log the day-7 question for ${email}:`, e?.message || e));
               lastSentTaskId = heldTask.id;
               nudgesSent++;
-              results.push({ email, title: askTitle, type: 'still_want' });
-              console.log(`[SMART NUDGE] Asked ${email} "${askTitle}" about "${heldTask.title}" (${heldNow.days} days of reminders, still not done), in place of "${entry.title}"`);
+              results.push({ email, title: askTitle, type: 'still_want', as: askAs });
+              console.log(`[SMART NUDGE] Asked ${email} "${askTitle}" about "${heldTask.title}" (${heldNow.days} days of reminders, still not done), as ${askRings ? 'an alarm' : 'a notification'}, in place of "${entry.title}"`);
               break;
             }
             // Not sent: the mark is taken back, and it is asked at the next try.
@@ -4411,26 +4430,57 @@ async function sendHelpPush(email: string, which: 'ask' | 'pause', atIso: string
 }
 
 // The day-7 question (DAYS OF REMINDERS, STILL NOT DONE;
-// shared/remindedDays.ts): "Is
-// this still high priority?" Yes / No for a high-priority task, "Still want
-// to do this?" Keep reminding me / Back Burner for any other. A regular
-// notification, never an alarm, with OneSignal's own two buttons. The app
-// reads which one was tapped (OneSignalInit, actionId still_yes / still_no /
+// shared/remindedDays.ts): "Is this still high priority?" Yes / No for a
+// high-priority task, "Still want to do this?" Keep reminding me / Back
+// Burner for any other. It reaches them the way their reminders do (Anna,
+// Nov 29 2026: "Day 7 question should go out on alarms if the user is on
+// alarms and should go out on a notification if the user is on
+// notifications").
+// With `ring` (someone on alarms: questionRings) it rings as a full-screen
+// alarm, the way the helping question does: the two answers take the snooze
+// buttons' places on the alarm screen (AlarmActivity.parseActions) and each
+// opens the app on that answer (/Home?stillWant=<id>&stillAnswer=...), where
+// StillWantPopup saves it. The alarm's plain way out only stops the ring.
+// The phone never shows a ringing notification in the tray, and puts a copy
+// back only for an alarm tied to a task, so one that rings out or is closed
+// leaves nothing behind: with no answer the task stays as it is.
+// Without `ring` it is a regular notification. Either way it carries
+// OneSignal's own two buttons (a ringing one that lands more than 5 minutes
+// late, or while ADHDone is silenced, shows as a notification): the app reads
+// which one was tapped (OneSignalInit, actionId still_yes / still_no /
 // still_keep / still_shelve) and records it (the stillWant function); a tap
 // on the notification itself, or a phone that doesn't pass the button on,
-// opens the same question as a popup (StillWantPopup). The task's id travels as
-// `task`, not `taskId`: the phone treats anything with a taskId as that
-// task's reminder (shown quietly during a Later break, dropped while its
-// alarm rings, given Done / Later), and this is a question, not a reminder.
-// Twelve hours' lifetime, like the helping question, so OneSignal doesn't
-// put it back on the screen days later.
-async function sendStillWantPush(email: string, task: any, kind: string, atIso: string): Promise<string | false> {
+// opens the same question as a popup (StillWantPopup).
+// The task's id travels as `task`, not `taskId`: the phone treats anything
+// with a taskId as that task's reminder (shown quietly during a Later break,
+// dropped while its alarm rings, given Done / Later), and this is a question,
+// not a reminder.
+// Twelve hours' lifetime either way, like the helping question's push, so
+// OneSignal doesn't put it back on the screen days later. (The helping
+// question's alarm lives half an hour; this one is asked once, ever, so one
+// that reaches the phone late and shows as a notification beats one that
+// never arrives. A late one never rings: PushFilter.isStale.)
+async function sendStillWantPush(email: string, task: any, kind: string, atIso: string, ring = false): Promise<string | false> {
   const appId = Deno.env.get('ONESIGNAL_APP_ID')?.trim();
   const restApiKey = Deno.env.get('ONESIGNAL_REST_API_KEY')?.trim();
   if (!appId || !restApiKey) return false;
   const name = String(task?.title || '').replace(/\s+/g, ' ').trim();
   const shown = name.length > 60 ? `${name.slice(0, 57)}...` : name;
   const high = kind === 'still_high';
+  const id = String(task?.id || '');
+  const data: any = { type: 'still_want', kind: high ? 'still_high' : 'still_want', task: id, screen: '/Home', asked_at: atIso };
+  const loud: any = {};
+  if (ring) {
+    const ask = `/Home?stillWant=${encodeURIComponent(id)}`;
+    data.alarm = true;
+    // JSON text, like the alarm lists the server sends (PushFilter reads either).
+    data.actions = JSON.stringify(high
+      ? [{ label: 'Yes', path: `${ask}&stillAnswer=still_high` }, { label: 'No', path: `${ask}&stillAnswer=not_high` }]
+      : [{ label: 'Keep reminding me', path: `${ask}&stillAnswer=keep` }, { label: 'Back Burner', path: `${ask}&stillAnswer=back_burner` }]);
+    // Opened any other way (the banner while the phone is in use): the question as a popup.
+    data.screen = ask;
+    loud.priority = 10;
+  }
   try {
     const response = await fetch('https://onesignal.com/api/v1/notifications', {
       method: 'POST',
@@ -4441,10 +4491,11 @@ async function sendStillWantPush(email: string, task: any, kind: string, atIso: 
         contents: { en: high
           ? `"${shown}" keeps coming up. Is it still high priority?`
           : `"${shown}" keeps coming up. Keep the reminders, or move it to the Back Burner for now?` },
-        data: { type: 'still_want', kind: high ? 'still_high' : 'still_want', task: String(task?.id || ''), screen: '/Home', asked_at: atIso },
+        data,
         buttons: high
           ? [{ id: 'still_yes', text: 'Yes' }, { id: 'still_no', text: 'No' }]
           : [{ id: 'still_keep', text: 'Keep reminding me' }, { id: 'still_shelve', text: 'Back Burner' }],
+        ...loud,
         include_external_user_ids: [email],
         channel_for_external_user_ids: 'push',
         ttl: 12 * 60 * 60,

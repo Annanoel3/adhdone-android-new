@@ -1,12 +1,13 @@
 // The cases for DAYS OF REMINDERS, STILL NOT DONE (base44/shared/remindedDays.ts;
 // Anna, Nov 29 2026): day by day, that nothing pressed on a reminder changes
 // anything, what does start it over, each task the rule leaves alone, dates,
-// and the high-priority path. Nothing here touches the app or anyone's data.
+// the high-priority path, and how the day-7 question reaches them. Nothing
+// here touches the app or anyone's data.
 // Run from the app's root:
 //   deno run docs/smart-reminders/remindedDays.test.ts
 // Every line must print "ok"; a FAIL means the rule no longer does what
 // RULES.md says it does.
-import { firstRun, judgeRun, remindedState, remindedDays, leftAlone, editPrint, dayBefore, runAfterPriority, dailyCap, questionFor } from '../../base44/shared/remindedDays.ts';
+import { firstRun, judgeRun, remindedState, remindedDays, leftAlone, editPrint, dayBefore, runAfterPriority, dailyCap, questionFor, questionRings } from '../../base44/shared/remindedDays.ts';
 
 let fails = 0;
 const eq = (name: string, got: any, want: any) => {
@@ -156,6 +157,25 @@ const SIX = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05
   eq('No after an edit: there is no count to keep', runAfterPriority({ ...six, title: 'File the claim today' }, [], 'medium'), null);
   eq('No with no snapshot: nothing to keep', runAfterPriority({ id: 'x', urgency: 'high' }, [], 'medium'), null);
   eq('made urgent: left alone', full({ ...six, urgency: 'urgent' }, '2026-12-08').cap, 0);
+}
+
+// How the day-7 question reaches them: the way their reminders do (Anna, Nov
+// 29 2026: an alarm for someone on alarms, a notification for someone on
+// notifications).
+{
+  const onAlarms = { alarm_mode: 'alarm', app_platform: 'android', app_build: '49' };
+  const onNotices = { alarm_mode: 'notification', app_platform: 'android', app_build: '49' };
+  eq('on alarms: the question rings', questionRings({}, onAlarms, 44), true);
+  eq('on notifications: a notification', questionRings({}, onNotices, 44), false);
+  eq('never chose (the default): a notification', questionRings({}, { app_platform: 'android', app_build: '49' }, 44), false);
+  eq('this task switched to alarm: rings', questionRings({ alert_style: 'alarm' }, onNotices, 44), true);
+  eq('this task switched to notification: a notification', questionRings({ alert_style: 'notification' }, onAlarms, 44), false);
+  eq('iPhone: a notification', questionRings({}, { ...onAlarms, app_platform: 'ios' }, 44), false);
+  eq('no phone app: a notification', questionRings({}, { alarm_mode: 'alarm' }, 44), false);
+  eq('a build whose alarm screen has no answers: a notification', questionRings({}, { ...onAlarms, app_build: '43' }, 44), false);
+  eq('the first build that has them: rings', questionRings({}, { ...onAlarms, app_build: '44' }, 44), true);
+  eq('priority changes nothing', [questionRings({ urgency: 'high' }, onAlarms, 44), questionRings({ urgency: 'low' }, onNotices, 44)], [true, false]);
+  eq('an eased task still follows their setting', questionRings({ ease_plan: { plan: 'alarm_then_notice', level: 2 } }, onAlarms, 44), true);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

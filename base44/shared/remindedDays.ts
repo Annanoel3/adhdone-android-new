@@ -31,8 +31,13 @@
 //    when it plans and again right before a send, and tells the planner,
 //    which picks the moments. It still gets its one every day.
 //  - Six behind it (REMINDED_ASK_AFTER): on day 7 one of that day's goes out
-//    as a question instead, a regular notification even for someone on
-//    alarms. Asked ONCE per task, ever; with no answer it stays as it is.
+//    as a question instead. It reaches them the way their reminders do
+//    (questionRings; Anna, Nov 29 2026: "Day 7 question should go out on
+//    alarms if the user is on alarms and should go out on a notification if
+//    the user is on notifications"): a full-screen alarm with the two answers
+//    on it for someone on alarms, a regular notification with the two
+//    answers as its buttons for anyone else. Asked ONCE per task, ever; with
+//    no answer it stays as it is.
 //      high priority: "Is this still high priority?" Yes / No. Yes: it stays
 //        high and stays on two a day. No: it becomes medium priority and one
 //        a day, and the app offers the Back Burner then and there.
@@ -84,6 +89,18 @@ export function dailyCap(task: any): number {
 export type StillWantKind = 'still_high' | 'still_want';
 export function questionFor(task: any): StillWantKind {
   return task?.urgency === 'high' ? 'still_high' : 'still_want';
+}
+// How the day-7 question reaches them: the way their reminders do (her words
+// at the top). An alarm when this task rings as one for them: the task's own
+// alarm switch first (Task.alert_style), otherwise their setting
+// (User.alarm_mode). Only the Android app can ring a notification, and only
+// from the build whose alarm screen shows the question's two answers
+// (`fromBuild`); anyone else gets the regular notification. How that day's
+// reminder would have come (the eased plan's quiet notice, a light mention)
+// plays no part.
+export function questionRings(task: any, user: any, fromBuild: number): boolean {
+  const onAlarms = task?.alert_style === 'alarm' || (task?.alert_style !== 'notification' && user?.alarm_mode === 'alarm');
+  return !!onAlarms && user?.app_platform === 'android' && Number(user?.app_build) >= fromBuild;
 }
 
 export type RemindedRun = { days: string[]; print: string; through: string; at: string };

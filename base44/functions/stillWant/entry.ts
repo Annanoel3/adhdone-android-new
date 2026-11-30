@@ -4,8 +4,11 @@
 // cronSmartTaskNudge asks once per task, in place of a reminder, when Smart
 // Reminders about it went out on 6 of their days and it still isn't done:
 // "Is this still high priority?" (Yes / No) for a high-priority task, "Still
-// want to do this?" (Keep reminding me / Back Burner) for any other. The app
-// calls this with what they picked: the notification's own buttons
+// want to do this?" (Keep reminding me / Back Burner) for any other. It
+// reaches them the way their reminders do: a full-screen alarm for someone on
+// alarms, a regular notification for anyone else. The app calls this with
+// what they picked: one of the two answers on the alarm screen (each opens
+// the app on that answer, StillWantPopup), the notification's own buttons
 // (OneSignalInit), or the popup a tap on the notification opens
 // (StillWantPopup).
 //   { mode: 'status', task_id }
