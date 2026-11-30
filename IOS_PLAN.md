@@ -125,6 +125,18 @@ removed and the description's "launch into a task" line changed, because Launch 
 no longer exist on iPhone. Open: guideline 5.1.2(i) needs a popup naming OpenAI and asking permission
 before personal data goes there; today OpenAI is named only in the Privacy Policy.
 
+Resubmitted Nov 30 2026, 4:40 PM CST (Anna: "yep resubmit"). Build 7 had sat in "Waiting for Review" since Nov 7 with no word from
+Apple, so the version was removed from review, Codemagic build #9 (commit a287c9d: Facebook app events, "Continue with Facebook" kept
+inside the app, and build 8's background notification check) was attached, and it was submitted again. The App Review notes now open
+with Anna's own introduction (who she is, that she has ADHD and built the app for herself; her ask: "don't make it sound like a canned
+thing ... introduce me and why I made the app") and list Meta and Facebook sign-in under outside services; the six things Apple asked
+for on Nov 3 are all still answered, and the screen recording link is unchanged (shared with anyone who has the link). The guideline
+5.1.2(i) item above is closed: the "Your privacy comes first" screen asks before anything goes to OpenAI, and Apple's tracking
+question follows it. Open: App Privacy > Product Interaction still says Analytics only; with Meta's events it should also say
+Developer's Advertising or Marketing and be marked as used for tracking (Anna's answer to make; it can be published at any time).
+"Continue with Facebook" has not been tried on a real iPhone (TestFlight build 9); if it fails there, hide it on the iPhone in
+SocialSignInButtons.jsx until it works.
+
 - App Store privacy answers: filled in by Anna Nov 3 2026 (Identifiers used for
   tracking = Yes; everything collected is linked to the user).
 - Tracking prompt in the build: done (above).
