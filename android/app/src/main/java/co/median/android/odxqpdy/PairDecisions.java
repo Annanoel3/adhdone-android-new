@@ -18,10 +18,20 @@ import java.util.List;
  * (cancelTaskNotifications mode "pair"); the answer is kept here so a ring
  * never waits on the network. With no answer yet: the same family (the same
  * chore, by the server's label) goes together, anything else waits its turn.
+ *
+ * Dec 1 2026, Anna: "Stop combining." On an alarm about two tasks nobody could
+ * tell which one Done was for ("it seems like it just checks a random one
+ * off"). NEVER_TOGETHER (below) turns all of the above off: every alarm is
+ * about one task, and another task's alarm landing in the same few minutes
+ * waits its turn in AlarmService's line, the way different kinds of things
+ * always did (10 minutes after the first one ends, or the moment it ends when
+ * it is at a time they set). The server is not asked any more.
  */
 final class PairDecisions {
 
     private static final String TAG = "ADHDone";
+    /** No two tasks ever ring as one alarm (Anna, Dec 1 2026: "Stop combining"). */
+    static final boolean NEVER_TOGETHER = true;
     private static final String PREFS = "adhdone_pair_decisions";
     /**
      * Closer together than this counts as "the same moment" (the same 10
@@ -52,6 +62,9 @@ final class PairDecisions {
 
     /** One ring for both? */
     static boolean together(Context c, AlarmStore.Entry a, AlarmStore.Entry b) {
+        if (NEVER_TOGETHER) {
+            return false;
+        }
         if (a == null || b == null || a.taskId.isEmpty() || b.taskId.isEmpty()) {
             return false;
         }
@@ -87,6 +100,10 @@ final class PairDecisions {
      * the calling thread: never call it from the main thread.
      */
     static void ask(Context c, List<String[]> pairs, int timeoutMs) {
+        if (NEVER_TOGETHER) {
+            // Nothing to ask: alarms are never joined, so no ring waits on this.
+            return;
+        }
         if (pairs == null || pairs.isEmpty()) {
             return;
         }
@@ -128,6 +145,9 @@ final class PairDecisions {
      * after the alarm list changes and after a snooze.
      */
     static void prepareAsync(final Context ctx) {
+        if (NEVER_TOGETHER) {
+            return;
+        }
         final Context c = ctx.getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override

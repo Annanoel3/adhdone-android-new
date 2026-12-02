@@ -164,6 +164,29 @@ SocialSignInButtons.jsx until it works.
 - Privacy policy page updated Nov 3 2026 (ads, contacts, photos, recordings, phone
   calendars) so it matches the answers above.
 
+## Alarms close together: for the next iPhone build (Dec 1 2026)
+
+Anna, Dec 1 2026: "Stop combining." (RULES.md §5, "One reminder is about one task".) Smart
+Reminders no longer writes one reminder about two tasks, on any phone. On Android the phone
+keeps two tasks' alarms 10 minutes apart by itself, and from the build after 51 it never joins
+two into one. The iPhone app does not space alarms yet, so the website still merges alarms
+within 10 minutes of each other into one before it sends the list (`foldClusters` in
+src/components/utils/widgetBridge.js, `IPHONE_SPACES_ALARMS = false` in
+src/lib/phonePlatform.js): the first one rings, its words end "Also now: ...", and its Done is
+for its own task only. That is the one place left where two tasks share an alarm. A time the
+person set is never merged, so it only happens to times the app picked.
+
+To do in the next iPhone build, all of it in that one build: AlarmEngine spaces alarms the way
+Android's AlarmService does (an alarm at a time the app picked that would ring within 10
+minutes of another task's alarm rings 10 minutes after that one; a time the person set is
+never moved; two moments of the same task ring once); the notification extension's check
+that quiets a push when its task's alarm is booked within 10 minutes (NotificationService.swift)
+follows the moved time; and the app sets a flag the website can read, so
+`IPHONE_SPACES_ALARMS` is true for that build and newer only. Until then nothing changes on
+iPhone. Do not swap the merge for spacing on the website alone: with the alarm moved 10
+minutes, the extension's check would let the push sound at the first time and the alarm ring
+after it.
+
 ## Android fixes carried over before launch (Oct 30 2026)
 
 Anna: the Android app needed many small fixes after launch; make sure the iPhone app

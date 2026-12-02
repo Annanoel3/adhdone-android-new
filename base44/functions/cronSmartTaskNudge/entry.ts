@@ -1,3 +1,4 @@
+// Dec 1 2026 (night): ONE TASK PER REMINDER (ONE_TASK_LIVE). Anna: "When an alarm combines 2 tasks and a user presses done, it seems like it just checks a random one off. ... either we need to find another solution, or we need to stop combining tasks", then, shown the two ways it could go: "Stop combining". What it was: a Smart Reminder that named two tasks was tied to one of them (the first the planner listed), so Done and Later answered for that one alone and the other was never told anything. On Dec 1 eight two-pill alarms rang on her phone, three tied to one task and five to the other, with the same kind of words; Done at 9:39 PM finished one and left the other open. Now the planner is told, as the app's rule that comes first, that a reminder is about exactly one task; the answer format asks for one task; and an answer that still names several goes out for one of them alone in the app's plain words (shared/oneTask.ts, getReminderContent), the rest noted as held back for ten minutes. The weekly roundup of parked tasks still lists several (it has no Done). The brief is unchanged (her doc, word for word), no version bump. An owner replay can leave the rule out with { "one_task": false } to compare.
 // Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "if somebody's on normal notifications, we should assume that if they haven't checked it off ... later is just not checking it off"; and "it would be even better if smart reminders could read the actual task and determine if it's one of those last minute things". Each run, per person (rightThenPass): a task with a time they set coming up in the next six hours is read once by the model (right then, or any time around then) and the answer kept on it (Task.right_then); and for a right-then task that reaches them as regular notifications, two come-backs are booked just before its time, 5 minutes after it and 10 after that, cancelled like any of its reminders when it is checked off. Events, birthdays, steps and rhythms are never part of it. Someone on alarms gets theirs by pressing Later (cancelTaskNotifications). helping_preview lists where each such task stands under right_then. The brief is unchanged. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close.
 // Nov 29 2026: DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts; REMINDED_DAYS_LIVE, STILL_WANT_LIVE). Anna: "Yes on the fix for a billion notifications ... on day 3, it becomes one reminder a day until day 7 when it asks if they still want it. Make sure this doesnt accidentally apply to something someone wanted to do long term. .. on day 7, it can ask to go to back burner"; "Marked urgent makes sense. Id want someone to have something urgent in their face"; "High should be treated differently too. On day 3, high priority turns into 2 reminders a day and on day 7 they get asked if its still high priority. If they say yes, continue with 2 a day. If they say no, go down to 1 a day or ask them to put on back burner."; and "Idk if pressing later or snooze should bring things back on normal reminders. I actually think it should maybe always follow the rules we just set until the task is checked off or put on the back burner.. or deleted." Per task: Smart Reminders about it on 2 of their days and still not done (whatever was pressed on them) = at most ONE Smart Reminder about it a day from then on, TWO for a high-priority task, checked when planning and again right before a send, and the planner is told (a fact on the task's line; the brief is unchanged, no version bump). Six such days behind it, one of that day's goes out as a question instead, a regular notification with two buttons: "Is this still high priority?" Yes / No for a high-priority task (No = medium priority and one a day, with the Back Burner offered), "Still want to do this?" Keep reminding me / Back Burner for any other. Asked once per task, and only on a phone whose app can answer it (User.still_want_ready; the stillWant function records the answer). It stays that way until the task is done, parked or deleted; an edit or a step checked off starts the count over; Later, a snooze or any other press does not. Left alone entirely: urgent tasks, repeating tasks, goal steps, tasks with their own reminder wish, and any task while its date is ahead or today. Times they set, rhythms, snoozes they pick, events and birthdays are not Smart Reminders and are untouched. An owner replay can leave it out with { "reminded_rule": false } and try it with { "reminded_days": { "<task id>": ["YYYY-MM-DD", ...] } }; helping_preview lists each task's count.
 // Nov 27 2026 (midday): ANNA'S RULE ON COMBINING (MEDS_APART_LIVE). Anna: "You already know meds shouldnt be bundled with chores. We have had this conversation in the past" (on Claude, her own planner had put vitamins and the litter box in one reminder, and three tasks in one before bed). Her rule, said as her rule in the planner's facts like her rule on waiting: medication, pills and vitamins included, never goes in the same reminder as a chore; only things that truly go together are combined, very different things never, three in one should be rare. The brief is unchanged, no version bump. An owner replay can leave it out with { "meds_rule": false } to compare.
@@ -98,7 +99,8 @@ import { awayCeiling as awayCeilingOf, awayDays, smartSentOn } from '../../share
 import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, questionRings, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
 import { leftOut as leftOutOfRightThen, ownTimeNear, chainAt, silentRings, heldUntil, rightThenAnswer, judgeDue, RIGHT_THEN_KIND, RIGHT_THEN_WINDOW_MS, RIGHT_THEN_JUDGE_AHEAD_MS, RIGHT_THEN_STEPS_MIN } from '../../shared/rightThen.ts';
 import { judgeRightThen, bookRing, dropRings, ringWords } from '../../shared/rightThenJudge.ts';
-import { taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
+import { taskRingsAsAlarm, getReminderContent } from '../../shared/reminderTitle.ts';
+import { oneTaskOnly, ONE_TASK_NEXT_MS } from '../../shared/oneTask.ts';
 
 // lean (shared/aiCost.ts) counts tokens per feature and marks the brief as
 // the part of the request OpenAI keeps and reuses (Anna, Nov 22 2026:
@@ -215,6 +217,19 @@ const WEEK_LINE_LIVE = true;
 // from a chore is the planner's reading. Off: the facts read as before,
 // character for character.
 const MEDS_APART_LIVE = true;
+// ONE TASK PER REMINDER (Anna, Dec 1 2026: "Stop combining"; the note at the
+// top of the file has what led to it). A reminder's Done and Later answer
+// for the one task it is tied to, so a reminder that names two leaves one
+// of them unanswered, and which one was whichever the planner listed first.
+// With this on the planner is told so as the app's rule (in place of the
+// meds line above, which it covers), is asked for one task per reminder,
+// and an answer that still names several is cut to one task
+// (shared/oneTask.ts; docs/smart-reminders/oneTask.test.ts checks it for
+// free). The roundup of parked tasks is left alone: it has no Done. Off: the
+// facts, the answer format and the entries are as before, character for
+// character.
+const ONE_TASK_LIVE = true;
+const ONE_TASK_RULE = "ONE TASK PER REMINDER, A RULE OF THE APP'S THAT COMES FIRST: a reminder is about exactly one task. Its buttons (Done, Later) answer for that one task only, so a reminder that asks for two things leaves one of them unanswered. Two tasks never share a reminder, however well they go together: pick one now, and the other gets its own reminder after it. Something else can be mentioned for context (an appointment coming up, something already finished), but a reminder asks for one task. The only message about several tasks is the weekly roundup of parked ones.";
 // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts has the rule and
 // her words; Anna, Nov 29 2026). What led to it: under PLANNER V2 a task put
 // off on 3 days lost its one-mention-a-day cap (point 4 above), and since Nov
@@ -1689,6 +1704,8 @@ Deno.serve(aiServe(async (req) => {
           waitedRule: (WAITED_RULE_LIVE || useCandidate) && plannerV2 && useBrief,
           // ANNA'S RULE ON COMBINING (MEDS_APART_LIVE, top of file).
           medsApart: MEDS_APART_LIVE && useBrief && !(replay && body?.meds_rule === false),
+          // ONE TASK PER REMINDER (ONE_TASK_LIVE, top of file).
+          oneTask: ONE_TASK_LIVE && useBrief && !(replay && body?.one_task === false),
           // DAYS OF REMINDERS, STILL NOT DONE (REMINDED_DAYS_LIVE, top of file).
           remindedRule: REMINDED_DAYS_LIVE && useBrief && !(replay && body?.reminded_rule === false),
           stillWantAsk: STILL_WANT_LIVE && user.still_want_ready === true,
@@ -2682,6 +2699,7 @@ interface PlanContext {
   waitedLine?: boolean;
   waitedRule?: boolean;
   medsApart?: boolean;
+  oneTask?: boolean;
   // DAYS OF REMINDERS, STILL NOT DONE (shared/remindedDays.ts): the rule is on, and
   // whether this person's app can be sent the day-7 question.
   remindedRule?: boolean;
@@ -3241,6 +3259,11 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
   // The one exception is Anna's own put-off rule (pastNudgesFor; RULES.md §10,
   // point 4).
   const briefData = (): string => {
+    // ONE TASK PER REMINDER (ONE_TASK_LIVE, top of file): what the answer is
+    // asked for. Off, the two lines read as they always did.
+    const idxLines = ctx.oneTask
+      ? `      "task_index": <the number of the one task this reminder is about; 0 only for the roundup>,\n      "task_indexes": [<that same number and nothing else; for the roundup, every task it lists>],`
+      : `      "task_index": <the number of the task, or 0 when it is about several>,\n      "task_indexes": [<the number of EVERY task the message is about>],`;
     // A yes to "you usually do this around…" (logTaskCompletion) on any open
     // task of the family.
     const famYes: Record<string, string> = {};
@@ -3614,7 +3637,10 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
     // whenever there are two or more tasks to plan, as the app's rule (the
     // planner is talking about someone else's day, so not by her name), and
     // ahead of the brief's "two quick chores at home".
-    if (ctx.medsApart && tasks.length > 1) out.push("COMBINING, A RULE OF THE APP'S THAT COMES FIRST: medication, pills and vitamins included, never goes in the same reminder as a chore. Only things that truly go together are ever combined; very different things never are, and three in one reminder should be rare.");
+    // ONE TASK PER REMINDER (ONE_TASK_LIVE, top of file) is said in its place
+    // when it is on: it covers this one.
+    if (ctx.oneTask && tasks.length > 1) out.push(ONE_TASK_RULE);
+    else if (ctx.medsApart && tasks.length > 1) out.push("COMBINING, A RULE OF THE APP'S THAT COMES FIRST: medication, pills and vitamins included, never goes in the same reminder as a chore. Only things that truly go together are ever combined; very different things never are, and three in one reminder should be rare.");
     // The same fact as on those tasks' own lines, in one place (the lines are
     // long, and on a full day this was the part that went unread).
     // ANNA'S RULE ON WAITING, the part before a day is lost (Nov 22 2026,
@@ -3664,8 +3690,7 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
 {
   "nudges": [
     {
-      "task_index": <the number of the task, or 0 when it is about several>,
-      "task_indexes": [<the number of EVERY task the message is about>],
+${idxLines}
       "delay_minutes": <minutes from now to send it, 0 for right now; nothing lands in quiet hours>,
       "title": "<2-6 words, may include one emoji that fits what the task literally says>",
       "body": "<the message itself: one or two complete sentences>",
@@ -3684,8 +3709,7 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
 {
   "nudges": [
     {
-      "task_index": <the number of the task, or 0 when it is about several>,
-      "task_indexes": [<the number of EVERY task the message is about>],
+${idxLines}
       "delay_minutes": <minutes from now to send it, 0 for right now; nothing lands in quiet hours>,
       "title": "<2-6 words, may include one emoji that fits what the task literally says>",
       "body": "<the message itself: one or two complete sentences>",
@@ -3898,12 +3922,38 @@ Return ONLY valid JSON:
       // Adjust for quiet hours (don't send during quiet hours)
       sendAt = adjustForQuietHours(sendAt, quietStartMin, quietEndMin, timeZone);
 
+      // ONE TASK PER REMINDER (ONE_TASK_LIVE, top of file): the net under the
+      // rule. An answer that still names several tasks goes out for one of
+      // them alone, in the app's plain words, never as it was written (its
+      // words ask for all of them). The others are noted as held back, to be
+      // looked at again in ten minutes, each for a reminder of its own.
+      const one = ctx.oneTask && n.roundup !== true ? oneTaskOnly(taskId, taskIds as any[], tasks) : null;
+      const oneWords = one ? getReminderContent(one.task.title, null, sendAt.toISOString(), timeZone) : null;
+      if (one) {
+        console.warn(`[SMART NUDGE] A reminder named ${taskIds.length} tasks ("${String(n.title || '').slice(0, 60)}"); a reminder is about one task, so it goes out for "${String(one.task?.title || '').slice(0, 60)}" alone`);
+        if (v2) {
+          for (const id of one.rest) {
+            if (lastPassed.some((p: any) => p?.task_id === id)) continue;
+            const left = tasks.find((x: any) => x?.id === id);
+            if (!left) continue;
+            lastPassed.push({
+              at: new Date(nowMs).toISOString(),
+              task_id: id,
+              title: String(left.title || '').slice(0, 80),
+              why: 'it was in the same reminder as another task; a reminder is about one task, so it gets its own',
+              back_at: new Date(nowMs + ONE_TASK_NEXT_MS).toISOString(),
+            });
+          }
+        }
+      }
+      const namedIds: any[] = one ? [one.task.id] : (taskIds as any[]);
+
       return {
-        task_id: taskId || taskIds[0] || null,
-        task_ids: taskIds,
+        task_id: one ? one.task.id : (taskId || taskIds[0] || null),
+        task_ids: namedIds,
         send_at: sendAt.toISOString(),
-        title: fixTitleTimeOfDay(n.title || 'Task nudge', sendAt, timeZone),
-        body: n.body || '',
+        title: oneWords ? oneWords.title : fixTitleTimeOfDay(n.title || 'Task nudge', sendAt, timeZone),
+        body: oneWords ? oneWords.body : (n.body || ''),
         // 'roundup': the once-a-week list of the tasks a tag parks (LEAVE IT
         // ALONE in the prompt) — one plain notification, no buttons, never rung.
         type: n.roundup === true ? 'roundup' : (n.type || 'initial'),
@@ -3915,7 +3965,7 @@ Return ONLY valid JSON:
         // Oct 13–18 2026 Smart Reminders sent 10 of Sally's 13 nudges about an
         // untagged chore as plain notifications, to "offer a quiet, small start
         // rather than another alarm", though she has alarms on.
-        light: n.roundup === true || (n.light === true && taskIds.some((id: any) => String(tasks.find((x: any) => x.id === id)?.tag || '').trim() !== '')),
+        light: n.roundup === true || (n.light === true && namedIds.some((id: any) => String(tasks.find((x: any) => x.id === id)?.tag || '').trim() !== '')),
         rationale: n.rationale || '',
         sent: false,
         sent_at: null,

@@ -495,6 +495,16 @@ async function logAlarmChoice(base44: any, email: string, e: { task_id: string; 
 //    this morning at woke_at (WakeWatch on the phone).
 // Only the signed-in person's own tasks and profile are touched.
 const PAIR_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+// STOP COMBINING (Anna, Dec 1 2026: "Stop combining", after Done on an alarm
+// about two tasks finished only one of them and nobody could tell which).
+// Two tasks never share one alarm now: every pair the phone asks about is
+// answered "apart", so the second waits 10 minutes and rings on its own, as
+// different kinds of things always did. No model call, nothing saved on the
+// person. A phone keeps each answer for 30 days, so a pair it already holds
+// as "together" still rings as one until then, or until the build after 51,
+// where the phone no longer joins alarms at all (PairDecisions.NEVER_TOGETHER).
+// Off: the model judges each pair again, as before.
+const PAIRS_APART_LIVE: boolean = true;
 
 function localDay(ms: number, timeZone: string): string {
   try {
@@ -697,6 +707,12 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
     const asked = (Array.isArray(body?.pairs) ? body.pairs : []).slice(0, 20)
       .map((p: any) => ({ id: String(p?.id || ''), a: String(p?.a || ''), b: String(p?.b || '') }))
       .filter((p: any) => p.id && p.a && p.b && p.a !== p.b);
+    // STOP COMBINING (PAIRS_APART_LIVE, above): every pair rings apart.
+    if (PAIRS_APART_LIVE) {
+      const apart: Record<string, { together: boolean }> = {};
+      for (const p of asked) apart[p.id] = { together: false };
+      return Response.json({ success: true, answers: apart });
+    }
     const ids = [...new Set(asked.flatMap((p: any) => [p.a, p.b]))] as string[];
     const tasks: Record<string, any> = {};
     await Promise.all(ids.map(async (id) => {
