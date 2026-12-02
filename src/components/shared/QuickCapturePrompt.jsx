@@ -1889,8 +1889,16 @@ const NOTES_BUILD_ON_PLAY = true;
 // phone to it on Nov 18. Anna, Nov 18 2026: "do we have an update popup for
 // those not on 49?" The card was still set to 48, so a phone on 48 got
 // nothing. Now every phone below 49 gets it.
+// Build 51 (1.3.28: a stray tap in an alarm's first moment over a phone in use
+// no longer counts, an alarm closed with Home comes back as a banner, the
+// phone gets a fresh notification address when Google refuses its old one,
+// and Facebook app events) went out on Google Play Nov 30 2026 4:36 PM, full
+// release (Play Console: "Available on Google Play"); Play updated Anna's own
+// phone to it on Dec 1 and one other phone the night before. Build 50 never
+// went to production. Anna's standing ask (Oct 14, Nov 18 2026): the card
+// follows the newest build once it is out. Now every phone below 51 gets it.
 const LATER_BUILD_ON_PLAY = true;
-const NEWEST_BUILD = 49;
+const NEWEST_BUILD = 51;
 // Account ids that never get this card (see the check in AppUpdatePrompt).
 const UPDATE_CARD_NEVER = new Set(['6aee4d3935b1c7e3c2cadb90']);
 const hasQuietHoursBuild = () =>
