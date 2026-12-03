@@ -1,3 +1,4 @@
+// Dec 3 2026: an event's "leave now" for a place farther than the 3-hour head start it rings at no longer says "Head out now to get there by ..." or "Leaving now gets you there a little early" when its words are refreshed on the last check: it says when it starts and "Leave as soon as you can", like the moved-earlier words already did (Anna's connecting flight from another city, Dec 3 2026: "about 1206 min away ... head out now to get there on time"). A flight has no "leave now" at all now (shared/flight.ts).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 16 2026 (late) so the bundled shared/reminderTitle.ts and alarmScreen.ts are picked up: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text"), which the phone's new alarm screen (build 49) needs to show that button. Nothing else changes here.
 // Re-saved Nov 15 2026 so the bundled shared/leaveOrigin.ts is picked up: when an event's "leave now" is re-checked, the event before it is taken to last as long as it really does: its own end time, else its length in the phone's calendar, else the parser's estimate for that kind of event (Task.event_guess_minutes), else one hour as before (Anna: "Wish we could tell which events lasted an hour vs which ones last like 5 hours").
@@ -463,7 +464,12 @@ async function checkEventLeaveTimes(base44: any, now: Date): Promise<any[]> {
       } else {
         // The last check before it goes: same minute, true numbers.
         sendAt = new Date(bookedMs);
-        body = Number.isFinite(said) && about < said
+        // Farther than the 3-hour head start: leaving now is already late,
+        // so neither "a little early" nor "to get there by" is true.
+        const pastHeadStart = drive.minutes + CUSHION_MINUTES > MAX_EVENT_LEAD;
+        body = pastHeadStart
+          ? `"${t}" is about ${about} min ${whence} with traffic right now, and it starts at ${arriveBy}. Leave as soon as you can. 🚗`
+          : Number.isFinite(said) && about < said
           ? `"${t}" is about ${about} min ${whence} with traffic right now. Leaving now gets you there a little early. 🚗`
           : `"${t}" is about ${about} min ${whence} with traffic right now. Head out now to get there by ${arriveBy}. 🚗`;
       }

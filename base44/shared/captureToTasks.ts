@@ -582,9 +582,18 @@ export async function scheduleTaskReminders(
     // asks for a prep note, or every reminder carries it (shared/prepNote.ts).
     prepWorthy: task.prep_worthy === true,
     prepNote: task.prep_note || '',
+    // What the task says about being a flight (shared/flight.ts): null =
+    // not read yet, and the planner reads it now.
+    isFlight: typeof task.is_flight === 'boolean' ? task.is_flight : null,
   });
 
   const scheduled = new Date(task.next_reminder).getTime();
+  // The moments of the reminders the planner marked their_time (a flight's
+  // "3 hours before"): one the app picked that lands within 5 minutes of
+  // one of them is that reminder, and is not booked beside it.
+  const markedAt: number[] = (plan?.reminders || [])
+    .filter((x: any) => x?.their_time === true && x.relative_minutes_before != null)
+    .map((x: any) => scheduled - x.relative_minutes_before * 60000);
   const entries: any[] = [];
   const ids: string[] = [];
 
@@ -621,7 +630,10 @@ export async function scheduleTaskReminders(
     // lands inside them (the hour-before heads-up for that flight) moves to
     // when they end, or is dropped when that's too late to be any use. This
     // path used to book the plan as it came, quiet hours or not.
+    // One the planner marked their_time (a flight's "3 hours before":
+    // shared/flight.ts, Anna Dec 3 2026) goes out where it is.
     if (quiet.enabled && task.quiet_hours_exempt !== true
+        && r.their_time !== true
         && isInQuietHours(sendAt, quiet.startMin, quiet.endMin, tz)
         && !isTimeTheySet(task, sendAt.getTime(), tz)) {
       const placed = placeAppReminder(sendAt.getTime(), task.day_only_task || noClock ? null : scheduled, quiet, tz);
@@ -630,6 +642,7 @@ export async function scheduleTaskReminders(
       moved = true;
     }
     if (sendAt.getTime() <= Date.now()) continue;
+    if (r.their_time !== true && markedAt.some((m) => Math.abs(m - sendAt.getTime()) < 5 * 60 * 1000)) continue;
     // A reminder moved onto another one's minute is the same reminder.
     if (moved && entries.some((x) => Math.abs(new Date(x.send_at).getTime() - sendAt.getTime()) < 5 * 60 * 1000)) continue;
 
@@ -668,6 +681,7 @@ export async function scheduleTaskReminders(
         label: r.label,
         notification_title: r.notification_title,
         notification_body: r.notification_body,
+        ...(r.their_time === true ? { their_time: true } : {}),
       });
     }
   }
@@ -679,6 +693,9 @@ export async function scheduleTaskReminders(
   // marker, so the cron can never see "scheduling" without the ids, or vice versa.
   await base44.asServiceRole.entities.Task.update(task.id, {
     reminder_scheduling_since: null,
+    // Whether it is a flight, as the planner just read it (shared/flight.ts):
+    // kept on the task so it is read once.
+    ...(typeof plan?.is_flight === 'boolean' ? { is_flight: plan.is_flight } : {}),
     ...(ids.length
       ? {
           onesignal_notification_ids: ids,

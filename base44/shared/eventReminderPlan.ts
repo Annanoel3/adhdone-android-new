@@ -36,6 +36,10 @@ export type PlanEntry = {
   label: string;
   notification_title: string;
   notification_body: string;
+  // Goes out at this time even inside quiet hours (a flight's 3 hours
+  // before: shared/flight.ts). Every reader of the list already lets a
+  // their_time entry through.
+  their_time?: boolean;
 };
 
 // True when an entry's id is a real OneSignal id (not empty, not a placeholder).
@@ -61,6 +65,10 @@ export function isBookableNow(sendAtISO: string, nowMs: number = Date.now()): bo
  * `startIsTheirs` (a time they set: isTimeTheySet), stays inside them — a
  * 5 AM flight's reminder at 5 AM. This runs BEFORE the two-reminder cap, so
  * that one is no longer crowded out by an hour-before heads-up at 4 AM.
+ *
+ * A raw reminder marked `their_time: true` (generateReminderSchedule marks a
+ * flight's "3 hours before": shared/flight.ts, Anna Dec 3 2026) is not moved or
+ * dropped for quiet hours, and its entry keeps the mark.
  */
 export function buildEventReminderPlan(opts: {
   taskId: string;
@@ -99,9 +107,12 @@ export function buildEventReminderPlan(opts: {
         ? new Date(startMs - minutesBefore * 60 * 1000)
         // A local wall-clock time ("night before at 8 PM") in the USER's zone.
         : localReminderUtc(start, r.days_before || 0, r.hour || 0, r.minute || 0, timeZone);
+      // Marked to go out as it is, quiet hours or not (see above).
+      const theirs = r.their_time === true;
       return {
-        atMs: place(at.getTime()),
+        atMs: theirs ? at.getTime() : place(at.getTime()),
         isRelative,
+        theirs,
         label: r.label,
         notification_title: r.notification_title || '📅 Upcoming',
         notification_body: r.notification_body || title,
@@ -116,9 +127,17 @@ export function buildEventReminderPlan(opts: {
     // all-day event's start is only its 9 AM anchor: its morning-of reminder
     // may land later that day (moved to when quiet hours end).
     .filter((r) => !isEvent || (r.atMs <= startMs + (isAllDay ? ALL_DAY_GRACE_MS : 0) && startMs - r.atMs <= DAY_MS))
-    .sort((a, b) => a.atMs - b.atMs)
-    // Two reminders that resolve to (nearly) the same minute are one reminder.
-    .filter((r, i, arr) => i === 0 || r.atMs - arr[i - 1].atMs > 5 * 60 * 1000);
+    .sort((a, b) => a.atMs - b.atMs);
+  // Two reminders that resolve to (nearly) the same minute are one reminder:
+  // the earlier one stays. Only one marked their_time takes the minute from
+  // one that isn't (a flight's 3 hours before, over a "morning of" that quiet
+  // hours moved onto it).
+  entries = entries.reduce((kept, r) => {
+    const prev = kept[kept.length - 1];
+    if (!prev || r.atMs - prev.atMs > 5 * 60 * 1000) kept.push(r);
+    else if (r.theirs && !prev.theirs) kept[kept.length - 1] = r;
+    return kept;
+  }, [] as typeof entries);
   // The cap is on the heads-ups. The reminder AT the start is the one that
   // matters most (for an alarm user it is the only one that rings), and the
   // cap of two used to drop it for every calendar event, since it sorts last:
@@ -135,6 +154,7 @@ export function buildEventReminderPlan(opts: {
     entries.push({
       atMs: fallbackMs,
       isRelative: true,
+      theirs: false,
       label: isAllDay ? 'morning of' : 'at the time',
       notification_title: `📅 ${title}`,
       // No clock time: never "coming up" at a 9 AM that isn't its time.
@@ -148,5 +168,6 @@ export function buildEventReminderPlan(opts: {
     label: r.label,
     notification_title: r.notification_title,
     notification_body: r.notification_body,
+    ...(r.theirs ? { their_time: true } : {}),
   }));
 }

@@ -1,3 +1,4 @@
+// Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". An imported flight gets "3 hours before" in place of the hour before or "leave now", and it goes out inside quiet hours (bundled shared/eventReminderPlan.ts keeps the planner's their_time mark); whether it is a flight is saved on the task (is_flight) with its plan.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 16 2026 (late) so the bundled shared/reminderTitle.ts and alarmScreen.ts are picked up: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text"), which the phone's new alarm screen (build 49) needs to show that button. Nothing else changes here.
 // Nov 15 2026 (evening; bundled shared/taskParsePrompt.ts, runTaskParse.ts and captureToTasks.ts picked up too): a calendar entry that IS making a phone call and is imported as a to-do is marked for the app's call box (Task.calls_someone, call_person; the parser's call; Anna: "And do calls?"). Nothing else about imports changes.
@@ -468,6 +469,7 @@ async function patchExistingTaskDates(base44, syncRec, taskRec, event, timeZone,
     // Planning failed outright: no plan is marked as built, so nothing reads
     // the empty list as one the person chose.
     patch.reminder_plan_built_at = fresh.reminder_plan_built_at || null;
+    if (typeof fresh.is_flight === 'boolean') patch.is_flight = fresh.is_flight;
     if (!fresh.reminder_schedule) console.error('[syncGoogleCalendar] moved event could not be re-planned:', taskRec.id);
     // Moved onto something else? Checked with the new imports at the end.
     if (Array.isArray(ctx.toCheck)) ctx.toCheck.push(taskRec.id);
@@ -576,9 +578,15 @@ async function planEventReminders(base44: any, user: any, task: any, opts: { tit
         // (shared/prepNote.ts).
         prepWorthy: (task as any)?.prep_worthy === true,
         prepNote: (task as any)?.prep_note || '',
+        // What the task says about being a flight (shared/flight.ts):
+        // null = not read yet, and the planner reads it now.
+        isFlight: typeof (task as any)?.is_flight === 'boolean' ? (task as any).is_flight : null,
       });
       const scheduleData = scheduleRes?.data || scheduleRes || {};
       rawReminders = scheduleData.reminders || [];
+      // Whether it is a flight, as the planner read it (shared/flight.ts):
+      // saved with the plan, so it is read once.
+      if (typeof scheduleData.is_flight === 'boolean') out.is_flight = scheduleData.is_flight;
     } catch (e) {
       console.log('[syncGoogleCalendar] schedule generator failed, using the at-the-time fallback:', e.message);
     }

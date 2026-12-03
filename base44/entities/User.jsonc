@@ -479,6 +479,11 @@
       "type": "boolean",
       "description": "Set by hand from the dashboard (never by the app) to ask this person, once, to look at their quiet hours: the next time they open the app a popup shows their current quiet hours and lets them keep or change them. Cleared as soon as they answer or close it."
     },
+    "flights_judged_through": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Owner phone account only: cronRefillReminders has read, for whether each is a flight (Task.is_flight, base44/shared/flight.ts), every timed event made up to this moment. Events made after it and not read yet are read on the next run."
+    },
     "smart_nudge_cron_ran_at": {
       "type": "string",
       "format": "date-time",

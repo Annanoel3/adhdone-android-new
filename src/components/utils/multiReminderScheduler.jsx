@@ -46,6 +46,21 @@ function setCachedSchedule(title, urgency, data, location) {
   } catch {}
 }
 
+// FLIGHTS (base44/shared/flight.ts; Anna, Dec 3 2026: "Yes flights"). The
+// planner says whether an event is a flight (`is_flight`) and marks a
+// flight's "3 hours before" their_time: that one is booked where it is,
+// quiet hours or not, keeps the mark on the saved entry (every alarm list
+// already lets a their_time entry through), and the answer is saved on the
+// task so it is read once. By task id, for the moment between the planner's
+// answer and the save.
+const flightAnswers = new Map();
+const flightField = (taskId) => {
+  if (!taskId || !flightAnswers.has(taskId)) return {};
+  const is_flight = flightAnswers.get(taskId);
+  flightAnswers.delete(taskId);
+  return { is_flight };
+};
+
 // ── Core: get reminder times (minutes_before + label) from LLM or cache ──────
 async function fetchReminderSchedule(title, scheduledDateISO, urgency, dayOnly, classification, deadlineStyle, location, reminderWish, taskId) {
   // Day-only schedules have absolute clock times — never use the cache. A task
@@ -79,6 +94,7 @@ async function fetchReminderSchedule(title, scheduledDateISO, urgency, dayOnly, 
 
     const data = response.data || response;
     reminders = data.reminders || [];
+    if (taskId && typeof data.is_flight === 'boolean') flightAnswers.set(taskId, data.is_flight);
 
     if (reminders.length > 0 && !noCache) {
       setCachedSchedule(title, urgency, reminders, location);
@@ -131,7 +147,9 @@ function resolveReminderTimes(reminders, scheduledDateISO, title = '', classific
       // below, so a heads-up pushed past the time by quiet hours is dropped
       // instead of arriving after it (an hour-before for a 5 AM flight used to
       // go out at 8 AM).
-      if (!(atTime && timeStated) && isInQuietHours(reminderTime)) {
+      // (One the planner marked their_time, a flight's "3 hours before", goes
+      // out where it is.)
+      if (!(atTime && timeStated) && r.their_time !== true && isInQuietHours(reminderTime)) {
         reminderTime = new Date(resolveSendTime(reminderTime.toISOString(), false));
       }
       return {
@@ -144,6 +162,7 @@ function resolveReminderTimes(reminders, scheduledDateISO, title = '', classific
         // Clock-time reminders ("morning of", "night before") are check-ins:
         // they yield to time-critical pushes in the collision ledger.
         checkin: r.relative_minutes_before == null,
+        theirTime: r.their_time === true,
         label: r.label,
         notification_title: r.notification_title || '📅 Upcoming',
         notification_body: r.notification_body || title,
@@ -158,6 +177,11 @@ function resolveReminderTimes(reminders, scheduledDateISO, title = '', classific
       return true;
     })
     .sort((a, b) => new Date(a.sendAtISO).getTime() - new Date(b.sendAtISO).getTime())
+    // One the app picked that lands within 5 minutes of one marked their_time
+    // (a "morning of" at 9:00 beside a noon flight's "3 hours before") is
+    // that reminder: only the marked one is booked.
+    .filter((r, i, arr) => r.theirTime || r.atTime || !arr.some((o) => o.theirTime
+      && Math.abs(new Date(o.sendAtISO).getTime() - new Date(r.sendAtISO).getTime()) < 5 * 60 * 1000))
     // Deduplicate by send time: the schedule sometimes produces two reminders
     // that resolve to the same clock time (e.g. "morning of at 9am" + "1 hour
     // before" for a 10am task both land at 9:00). Keep only the first reminder
@@ -377,8 +401,9 @@ export async function scheduleMultiReminders({
         label: r.label,
         notification_title: r.notification_title,
         notification_body: r.notification_body,
+        ...(r.theirTime ? { their_time: true } : {}),
       }));
-      if (!overtaken()) await base44.entities.Task.update(taskId, { reminder_schedule: structured }).catch(() => {});
+      if (!overtaken()) await base44.entities.Task.update(taskId, { reminder_schedule: structured, ...flightField(taskId) }).catch(() => {});
     } else {
       // Nothing could be booked (this phone isn't subscribed for pushes yet —
       // notifications were declined, or the link isn't there). The plan is
@@ -391,8 +416,9 @@ export async function scheduleMultiReminders({
         label: r.label,
         notification_title: r.notification_title,
         notification_body: r.notification_body,
+        ...(r.theirTime ? { their_time: true } : {}),
       }));
-      if (!overtaken()) await base44.entities.Task.update(taskId, { reminder_schedule: planned }).catch(() => {});
+      if (!overtaken()) await base44.entities.Task.update(taskId, { reminder_schedule: planned, ...flightField(taskId) }).catch(() => {});
     }
 
     return notificationIds.length > 0 ? notificationIds : (clockDeadline ? [] : null);

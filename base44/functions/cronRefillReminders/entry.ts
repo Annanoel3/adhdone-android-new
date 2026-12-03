@@ -1,3 +1,4 @@
+// Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". FLIGHTS ALREADY IN THE APP: once per event, the events nobody has read yet (Task.is_flight not set) are read by the model, one person's at a time (shared/flightJudge.ts), and each flight's hour-before or "leave now" still ahead is swapped for "3 hours before" (planned, marked their_time; the event pass right after books it, and the old push is cancelled). A connection (another flight of theirs is not over 3 hours before it leaves) keeps, or gets back, the hour before, and never a drive-time "leave now". Every flight still ahead is looked at each run, so a leg added or moved later is put right. Nothing is written for an event that is not a flight; User.flights_judged_through on the owner's phone account says how far the reading has got. A far-off event planned here saves is_flight with its plan.
 // Re-saved Nov 30 2026 so the bundled shared/nextCopy.ts is picked up: the next copy of a repeating task keeps the model's reading of whether it has to happen at its time (Task.right_then; RIGHT THEN, shared/rightThen.ts), so no round is read again. Nothing else changes here.
 // Nov 27 2026 (night): owner check 3 ("reminders never booked") leaves out a task dated beyond OneSignal's ~30-day window, or whose plan holds only planned entries not bookable yet: nothing can be booked for those yet, by design (the promotion loop books each entry once it comes inside the window). A new user's Feb 14 2027 event with its three reminders planned was reported at 9:32 PM as never booked.
 // Nov 27 2026 (midday): "pushes are back" (check 11) is said only once a notification sent after the last refused one has actually gone through (OneSignal: successful, none failed). A phone signing up again is not proof: Bri's did at 11:30 PM Nov 26, Anna was told her pushes were back, and the next one at 9:39 AM was refused the same way (Anna: "the notification made it seem like Bri's onesignal thing broke and then was fixed. But that was not the issue").
@@ -54,6 +55,10 @@ import { usedAppBetween } from '../../shared/usedApp.ts';
 import { seriesPattern, oldSeriesPattern, dayEntryKind } from '../../shared/calendarEntry.ts';
 import { nthOfTask, nextMonthNthWeekdayKey, monthDayWanted, nextMonthSameDayKey, monthDayToKeep } from '../../shared/nthWeekday.ts';
 import { planNextCopy } from '../../shared/nextCopy.ts';
+import { flightWords, flightReplan, connectionWords, connectionReplan, isConnection, flightSpan } from '../../shared/flight.ts';
+import { judgeFlights } from '../../shared/flightJudge.ts';
+import { withPrep } from '../../shared/prepNote.ts';
+import { calendarLengths } from '../../shared/leaveOrigin.ts';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET');
 const BATCH_SIZE = 10;
@@ -147,7 +152,7 @@ Deno.serve(aiServe(async (req) => {
 
     // The two looks below show people's tasks and emails: the owner's
     // account only (Test Function in the editor).
-    if (body?.previewRepeats === true || body?.previewHealth === true || Array.isArray(body?.markTold) || Array.isArray(body?.checkPhones) || body?.planEvent) {
+    if (body?.previewRepeats === true || body?.previewHealth === true || body?.previewFlights === true || body?.runFlights === true || Array.isArray(body?.markTold) || Array.isArray(body?.checkPhones) || body?.planEvent) {
       const me = await base44.auth.me().catch(() => null);
       if (me?.role !== 'admin') return Response.json({ error: 'Not allowed' }, { status: 403 });
     }
@@ -225,10 +230,55 @@ Deno.serve(aiServe(async (req) => {
         ...(Array.isArray(before.reminder_schedule) ? before.reminder_schedule.map((r: any) => r?.notification_id) : []),
       ].filter((x: any) => x && !String(x).startsWith('planned_')))] as string[];
       await cancelJustBooked(base44, oldIds);
-      const patch = { ...fields, onesignal_notification_ids: [], reminder_schedule: plan, reminder_plan_built_at: new Date().toISOString(), reminder_scheduling_since: null };
+      const patch = { ...fields, onesignal_notification_ids: [], reminder_schedule: plan, reminder_plan_built_at: new Date().toISOString(), reminder_scheduling_since: null,
+        // Whether it is a flight, as the planner just read it (buildPlanFor).
+        ...(typeof task.is_flight === 'boolean' ? { is_flight: task.is_flight } : {}) };
       await base44.asServiceRole.entities.Task.update(id, patch);
       await pushPhoneAlarms({ ...task, ...patch }, owner, { before, changedAt: Date.now(), source: 'cronRefillReminders' });
       return Response.json({ success: true, cancelled: oldIds, plan: plan.map((e: any) => ({ send_at: e.send_at, label: e.label, title: e.notification_title, body: e.notification_body })) });
+    }
+
+    // A look at what the flight pass would do for ONE account, changing
+    // nothing (see replanFlights; Test Function, owner only):
+    // { previewFlights: true, email }. One model call, for that account's
+    // events that have not been read yet. No names come back, only ids,
+    // times and labels.
+    if (body?.previewFlights === true) {
+      const email = typeof body.email === 'string' ? body.email.trim() : '';
+      if (!email) return Response.json({ error: 'previewFlights needs { email }: one account at a time' }, { status: 400 });
+      const owner = allUsers.find((u: any) => u?.email === email);
+      const mine = await filterAll(base44.asServiceRole.entities.Task, { status: 'active', notification_recipient_email: email });
+      const nowMs = Date.now();
+      const ahead = mine.filter((t: any) => couldBeFlight(t, nowMs));
+      const unread = ahead.filter((t: any) => typeof t.is_flight !== 'boolean').slice(0, FLIGHT_READ_EACH);
+      const got = await judgeFlights(unread.map(flightAsk), email, 'cronRefillReminders', 20000);
+      const flights = ahead.filter((t: any) => t.is_flight === true || got[t.id] === true);
+      const spans = (await flightSpans(base44, flights))[email] || [];
+      const line = (e: any) => `${e?.label} @ ${e?.send_at}${e?.their_time === true ? ' (their_time)' : ''}${isBookedId(e?.notification_id) ? '' : ' (planned)'}`;
+      return Response.json({
+        success: true, copy: '2026-12-03: flights', timedEventsAhead: ahead.length, unread: unread.length, answered: Object.keys(got).length,
+        through: allUsers.find((u: any) => u?.email === OWNER_ALERT_EMAIL)?.flights_judged_through || null,
+        flights: flights.map((t: any) => {
+          const re = flightPlanFor(t, owner, spans, nowMs, t.is_flight !== true);
+          return {
+            id: t.id, starts: t.event_time, firstReading: t.is_flight !== true, connection: re.connection, changed: re.changed, why: re.why,
+            now: (Array.isArray(t.reminder_schedule) ? t.reminder_schedule : []).map(line),
+            ...(re.changed ? { would: re.schedule.map(line), cancels: droppedPushes(t.reminder_schedule, re.schedule).length } : {}),
+          };
+        }),
+        notFlights: unread.filter((t: any) => got[t.id] === false).length,
+      });
+    }
+    // The flight pass for real, for ONE account, now (see replanFlights; Test
+    // Function, owner only): { runFlights: true, email }. What it plans is
+    // booked by the next regular run.
+    if (body?.runFlights === true) {
+      const email = typeof body.email === 'string' ? body.email.trim() : '';
+      if (!email) return Response.json({ error: 'runFlights needs { email }: one account at a time' }, { status: 400 });
+      const users: Record<string, any> = {};
+      for (const u of allUsers) if (u && u.email) users[u.email] = u;
+      const mine = await filterAll(base44.asServiceRole.entities.Task, { status: 'active', notification_recipient_email: email });
+      return Response.json({ success: true, copy: '2026-12-03: flights', ...(await replanFlights(base44, mine, users, new Date(), email)) });
     }
 
     // What the owner health check would tell Anna right now, sending nothing
@@ -242,7 +292,7 @@ Deno.serve(aiServe(async (req) => {
       // `copy`: which save of this file answered (the top line's date), so a
       // look right after a change can tell whether the new copy is the one
       // running yet (a save can land in the files while its upload fails).
-      return Response.json({ success: true, copy: '2026-11-27 night: never-booked check skips far-off dates', ...look });
+      return Response.json({ success: true, copy: '2026-12-03: flights', ...look });
     }
 
     // A look at what the repeating-task rollover would do right now, changing
@@ -1484,6 +1534,8 @@ Deno.serve(aiServe(async (req) => {
         await base44.asServiceRole.entities.Task.update(task.id, {
           reminder_schedule: plan,
           reminder_plan_built_at: now.toISOString(),
+          // Whether it is a flight, as the planner just read it (buildPlanFor).
+          ...(typeof task.is_flight === 'boolean' ? { is_flight: task.is_flight } : {}),
         });
         // The plan's reminders replace the single one the phone held as an alarm.
         await pushPhoneAlarms({ ...task, reminder_schedule: plan }, userMap[task.created_by] || owner,
@@ -1601,6 +1653,16 @@ Deno.serve(aiServe(async (req) => {
     } catch (e) {
       console.error(`[REFILL] Could not book the abandoned reminder for ${task.id}:`, e);
     }
+  }
+
+  // Flights already in the app (replanFlights below): read once, and a
+  // flight's hour-before becomes 3 hours before. Before the event pass, which
+  // books what this plans. Never fails the run.
+  let flights = { unread: 0, read: 0, found: 0, replanned: 0 };
+  try {
+    if (FLIGHTS_PASS_LIVE) flights = await replanFlights(base44, allTasks, userMap, now);
+  } catch (e) {
+    console.error('[REFILL] Flight pass failed:', e);
   }
 
   const eventTasks = datedTasks.filter(t =>
@@ -1960,7 +2022,7 @@ Deno.serve(aiServe(async (req) => {
     console.error("[HEALTH] check failed:", e);
   }
 
-  const result = { success: true, totalRecurringTasks: recurringTasks.length, refilled, skipped, staleStopped, focusCheckins, focusEnded, birthdayScheduled, birthdayRolledOver, birthdayTextReminders, repeatsRolled, eventPlansMoved, headsUpsMoved, eventScheduled, scheduledTextReminders, at: now.toISOString() };
+  const result = { success: true, flightsRead: flights.read, flightsFound: flights.found, flightsReplanned: flights.replanned, totalRecurringTasks: recurringTasks.length, refilled, skipped, staleStopped, focusCheckins, focusEnded, birthdayScheduled, birthdayRolledOver, birthdayTextReminders, repeatsRolled, eventPlansMoved, headsUpsMoved, eventScheduled, scheduledTextReminders, at: now.toISOString() };
     console.log('✅ [REFILL] Complete:', result);
     return Response.json(result);
   } catch (err) {
@@ -1968,6 +2030,204 @@ Deno.serve(aiServe(async (req) => {
     return Response.json({ success: false, error: String(err) }, { status: 500 });
   }
 }));
+
+// ── FLIGHTS ALREADY IN THE APP (shared/flight.ts) ────────────────────────────
+// Anna, Dec 3 2026: "Yes flights", to: for a flight the "in about an hour"
+// reminder is swapped for one 3 hours before it leaves, that one rings even
+// inside quiet hours, and flights already in the app get re-planned. A new
+// event is read as its reminders are planned (generateReminderSchedule) and
+// the answer is kept on it (Task.is_flight). This runs in the hourly job,
+// right before the event pass, and does two things.
+//  1. READS the events nobody has read yet: the ones made before, and any
+//     made by a path that did not save an answer. One model call per person
+//     per run, their unread events together (shared/flightJudge.ts); never
+//     one person's events in another's call. An event that is not a flight
+//     gets nothing written (each write to a task wakes onTaskUpdate):
+//     User.flights_judged_through on the owner's phone account is how far the
+//     reading has got, by when an event was made, so none is read twice. It
+//     stops short of an event whose call got no answer at all, and of events
+//     there was no room for this run: those are read next run.
+//  2. PUTS RIGHT the heads-up of a flight (no model call, and no read unless
+//     something is off):
+//     - a flight just read: its hour-before or "leave now" still ahead
+//       becomes "3 hours before", PLANNED and marked their_time. Once. It
+//       can GAIN a heads-up only then, and only when quiet hours are why it
+//       has none (an early flight): after that a list with no heads-up is
+//       the person's choice, and an emptied list stays empty;
+//     - a connection (another flight of theirs is not over 3 hours before it
+//       leaves; shared/flight.ts), every run, so a leg added later is seen:
+//       a 3-hours-before or a "leave now" still ahead becomes the hour
+//       before. It is never turned back: the first leg dropping off the
+//       list once it has flown must not move the reminder mid-trip.
+//     The event pass right after books what this plans; the pushes of the
+//     reminders it replaced are cancelled here. A reminder less than 20
+//     minutes from going out is left alone.
+//  { previewFlights: true, email } (Test Function, owner only) shows what
+//  both would do for one account and changes nothing.
+//  { runFlights: true, email } (owner only) does it for real for that one
+//  account, now, without moving the mark (how it was first run, on Anna's own
+//  account, before FLIGHTS_PASS_LIVE was switched on for everyone).
+const FLIGHTS_PASS_LIVE: boolean = false;
+const FLIGHT_READ_PEOPLE = 25;
+const FLIGHT_READ_EACH = 40;
+// A stored time in ms. The platform sometimes stores UTC with no zone letter.
+function storedMs(v: any): number {
+  const x = String(v || '');
+  return x ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(x) ? x : `${x}Z`).getTime() : NaN;
+}
+// A timed event of theirs that could be a flight: still ahead, or started in
+// the last FLIGHT_LOOK_BACK_MS (a first leg already in the air is what makes
+// the next one a connection). One with a reminder instruction of their own is
+// left out: its reminders are that instruction.
+const FLIGHT_LOOK_BACK_MS = 12 * 60 * 60 * 1000;
+function couldBeFlight(t: any, nowMs: number): boolean {
+  return !!t && t.status === 'active' && !t.silenced && !t.parent_task_id && !t.birthday_person && !t.is_own_birthday
+    && t.classification === 'event' && !!t.event_time && !t.day_only_task && !t.reminder_wish
+    && !!t.notification_recipient_email && storedMs(t.event_time) > nowMs - FLIGHT_LOOK_BACK_MS;
+}
+const flightAsk = (t: any) => ({ id: String(t.id), title: String(t.title || ''), location: String(t.location || '') });
+// When each of these flights starts and ends (flightSpan), with the calendar's
+// own length for the ones that carry none (one read, only when someone has
+// two or more).
+async function flightSpans(base44: any, flights: any[]): Promise<Record<string, any[]>> {
+  const byPerson: Record<string, any[]> = {};
+  for (const t of flights) (byPerson[t.notification_recipient_email] ||= []).push(t);
+  const chained = Object.values(byPerson).filter((list) => list.length > 1).flat()
+    .filter((t: any) => !t.end_time && !(Number(t.event_guess_minutes) >= 5));
+  const lengths = chained.length ? await calendarLengths(base44, chained) : {};
+  const spans: Record<string, any[]> = {};
+  for (const [who, list] of Object.entries(byPerson)) spans[who] = list.map((t: any) => flightSpan(t, lengths[String(t.id)]));
+  return spans;
+}
+// What a flight's reminder list should become. `others`: that person's other
+// flights (flightSpan). `firstReading`: it was just read as a flight.
+function flightPlanFor(task: any, owner: any, others: any[], nowMs: number, firstReading: boolean) {
+  const startMs = storedMs(task.event_time || task.next_reminder);
+  const q = resolveQuietHours(owner);
+  const tz = userTimeZone(owner);
+  const hourMs = startMs - 60 * 60 * 1000;
+  const connection = isConnection(startMs, others.filter((o: any) => o.id !== task.id));
+  if (connection) {
+    const words = connectionWords(task.title);
+    // The event's prep note stays on it (shared/prepNote.ts).
+    words.body = withPrep(words.body, task.prep_note);
+    // Placed like any reminder the app picks: out of their quiet hours, or
+    // nowhere when that is too late.
+    const at = task.quiet_hours_exempt === true ? hourMs : placeAppReminder(hourMs, startMs, q, tz);
+    return { connection, ...connectionReplan(task, nowMs, words, at) };
+  }
+  // Not a connection: its 3 hours before, once, when it is first read.
+  const list = Array.isArray(task.reminder_schedule) ? task.reminder_schedule : [];
+  if (!firstReading) return { connection, changed: false, why: 'read before', schedule: list };
+  const words = flightWords(task.title);
+  words.body = withPrep(words.body, task.prep_note);
+  // Quiet hours are why it has no heads-up: its hour-before would have landed
+  // inside them (and was dropped there, being too late to move).
+  const quietTookIt = task.quiet_hours_exempt !== true && q.enabled && Number.isFinite(hourMs)
+    && isInQuietHours(new Date(hourMs), q.startMin, q.endMin, tz);
+  return { connection, ...flightReplan(task, nowMs, words, { addIfMissing: quietTookIt }) };
+}
+// The pushes still booked for reminders a new list no longer has.
+function droppedPushes(before: any[], after: any[]): string[] {
+  const kept = new Set((after || []).map((e: any) => String(e?.notification_id || '')));
+  return (Array.isArray(before) ? before : []).map((e: any) => String(e?.notification_id || ''))
+    .filter((id: string) => isBookedId(id) && !kept.has(id));
+}
+
+async function replanFlights(base44: any, everyTask: any[], userMap: Record<string, any>, now: Date, only = ''): Promise<{ unread: number; read: number; found: number; replanned: number }> {
+  const out = { unread: 0, read: 0, found: 0, replanned: 0 };
+  const markOwner = userMap[OWNER_ALERT_EMAIL];
+  if (!markOwner?.id) return out;
+  // `only`: one account's events (runFlights); the mark stays where it is.
+  const allTasks = only ? everyTask.filter((t: any) => t?.notification_recipient_email === only) : everyTask;
+  const nowMs = now.getTime();
+  const madeMs = (t: any) => { const n = storedMs(t?.created_date); return Number.isFinite(n) ? n : 0; };
+
+  // 1. Read the events nobody has read yet. Oldest first, a person at a time.
+  const throughMs = Date.parse(String(markOwner.flights_judged_through || '')) || 0;
+  const unread = allTasks.filter((t: any) => couldBeFlight(t, nowMs) && typeof t.is_flight !== 'boolean' && madeMs(t) > throughMs)
+    .sort((a: any, b: any) => madeMs(a) - madeMs(b));
+  out.unread = unread.length;
+  const firstReading = new Set<string>();
+  if (unread.length) {
+    const byPerson = new Map<string, any[]>();
+    for (const t of unread) {
+      const who = String(t.notification_recipient_email);
+      if (!byPerson.has(who)) byPerson.set(who, []);
+      byPerson.get(who)!.push(t);
+    }
+    const people = [...byPerson.entries()].slice(0, FLIGHT_READ_PEOPLE);
+    const taken = new Set<string>();
+    // The oldest event not read this run: the mark stops just short of it.
+    let heldMs = Infinity;
+    const hold = (list: any[]) => { for (const t of list) heldMs = Math.min(heldMs, madeMs(t)); };
+    const answers = await Promise.all(people.map(async ([who, list]) => {
+      const batch = list.slice(0, FLIGHT_READ_EACH);
+      for (const t of batch) taken.add(t.id);
+      const got = await judgeFlights(batch.map(flightAsk), who, 'cronRefillReminders', 15000);
+      if (Object.keys(got).length === 0) hold(batch);
+      return got;
+    }));
+    hold(unread.filter((t: any) => !taken.has(t.id)));
+    out.read = taken.size;
+    const isFlightById: Record<string, boolean> = Object.assign({}, ...answers);
+    for (const t of unread) if (isFlightById[t.id] === true) firstReading.add(t.id);
+    out.found = firstReading.size;
+    const reachedMs = Math.min(nowMs, heldMs === Infinity ? nowMs : heldMs - 1);
+    if (!only && reachedMs > throughMs) {
+      const mark = new Date(reachedMs).toISOString();
+      await base44.asServiceRole.entities.User.update(markOwner.id, { flights_judged_through: mark }).catch(() => {});
+      markOwner.flights_judged_through = mark;
+    }
+  }
+
+  // 2. Every flight of theirs, a person at a time: its heads-up put right.
+  const flights = allTasks.filter((t: any) => couldBeFlight(t, nowMs) && (t.is_flight === true || firstReading.has(t.id)));
+  if (!flights.length) return out;
+  const spans = await flightSpans(base44, flights);
+  for (const t of flights) {
+    const first = firstReading.has(t.id);
+    try {
+      const owner = userMap[t.notification_recipient_email] || userMap[t.created_by];
+      const others = spans[t.notification_recipient_email] || [];
+      // A look at the copy in hand first: nothing off, nothing read or written.
+      if (!first && !flightPlanFor(t, owner, others, nowMs, false).changed) continue;
+      const fresh = await stillWantsReminders(base44, t.id);
+      if (!fresh || fresh.is_flight === false || !couldBeFlight(fresh, nowMs)) continue;
+      const re = flightPlanFor(fresh, owner, others, nowMs, first && fresh.is_flight !== true);
+      if (!re.changed && fresh.is_flight === true) continue;
+      const dropped = re.changed ? droppedPushes(fresh.reminder_schedule, re.schedule) : [];
+      // One write (each write to a task wakes onTaskUpdate), tried twice.
+      const save = () => base44.asServiceRole.entities.Task.update(fresh.id, {
+        is_flight: true,
+        ...(re.changed ? { reminder_schedule: re.schedule } : {}),
+        ...(dropped.length ? { onesignal_notification_ids: (Array.isArray(fresh.onesignal_notification_ids) ? fresh.onesignal_notification_ids : []).filter((id: any) => !dropped.includes(String(id))) } : {}),
+      });
+      try { await save(); } catch (_) { await new Promise((r) => setTimeout(r, 1500)); await save(); }
+      t.is_flight = true;
+      if (re.changed) {
+        // The pushes of the reminders it replaced, so neither goes out beside
+        // the new one. Then the copy in hand, so the event pass books the new
+        // one this run; and the phone's alarm list for this task follows now
+        // (nothing else sends it for a change to the reminder list alone).
+        if (dropped.length) await cancelJustBooked(base44, dropped);
+        t.reminder_schedule = re.schedule;
+        out.replanned++;
+        await pushPhoneAlarms({ ...fresh, is_flight: true, reminder_schedule: re.schedule }, userMap[fresh.created_by] || owner,
+          { before: fresh, changedAt: Date.now(), source: 'cronRefillReminders' }).catch(() => {});
+      }
+      console.log(`✈️ [REFILL] ${fresh.id} is a flight${re.connection ? ' (a connection)' : ''}: ${re.changed ? re.why : `left as it is (${re.why})`}`);
+    } catch (e) {
+      // A flight read for the first time that could not be saved is not held
+      // for another reading: that would read everyone's events made after it
+      // again every hour for as long as it kept failing. It keeps the
+      // reminders it has.
+      console.error(`[REFILL] Could not put the flight ${t.id} right (it keeps its reminders as they are):`, e);
+    }
+  }
+  if (out.unread || out.replanned) console.log(`✈️ [REFILL] Flights: ${out.unread} event(s) not read yet, ${out.read} read, ${out.found} flight(s) found, ${out.replanned} re-planned`);
+  return out;
+}
 
 // ── Owner health check ──────────────────────────────────────────────────────
 // Runs at the end of every refill (hourly): a few cheap questions about
@@ -2101,8 +2361,14 @@ async function buildPlanFor(base44: any, task: any, owner: any): Promise<any[]> 
     // asks for a prep note, or every reminder carries it (shared/prepNote.ts).
     prepWorthy: task.prep_worthy === true,
     prepNote: task.prep_note || '',
+    // What the task says about being a flight (shared/flight.ts): null =
+    // not read yet, and the planner reads it now.
+    isFlight: typeof task.is_flight === 'boolean' ? task.is_flight : null,
   });
   const data = res?.data || res || {};
+  // Whether it is a flight, as the planner read it (shared/flight.ts): the
+  // caller saves it with the plan, so it is read once.
+  if (typeof data.is_flight === 'boolean') task.is_flight = data.is_flight;
   const plan = buildEventReminderPlan({
     taskId: task.id,
     rawReminders: data.reminders || [],

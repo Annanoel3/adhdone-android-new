@@ -1,3 +1,4 @@
+// Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". An event the model reads as a flight the person is taking (shared/flightJudge.ts; the answer is kept on the task as is_flight and handed back as `is_flight`) gets "3 hours before" in place of "1 hour before" / "leave now", marked their_time so it goes out inside quiet hours too; no drive is measured for it. A connection (another flight of theirs is not over 3 hours before it leaves) keeps the hour before. Also: a place more than 10 hours' drive away gets no "leave now" (the plain hour before), and one farther than the 3-hour head start no longer says "head out now to get there on time" (bundled shared/travelLead.ts).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 15 2026 (evening) so the bundled shared/taskParsePrompt.ts, runTaskParse.ts and captureToTasks.ts are picked up: the parser says when a task IS making a phone call (calls_someone, call_person). No reminder is booked or worded differently because of it.
 // Re-saved Nov 15 2026 (afternoon) so the bundled shared/taskParsePrompt.ts, runTaskParse.ts and captureToTasks.ts are picked up: the parser says when a task IS sending someone a text and who it's to (texts_someone, text_person). Nothing here reads either; no reminder's time or words change.
@@ -23,9 +24,11 @@ import { lean } from '../../shared/aiCost.ts';
 import { setAiPerson, aiServe } from '../../shared/aiPerson.ts';
 import { getTravelLead } from '../../shared/travelLead.ts';
 import { getHomeOrigin } from '../../shared/homeOrigin.ts';
-import { leaveOriginFor, fromWords } from '../../shared/leaveOrigin.ts';
+import { leaveOriginFor, fromWords, calendarLengths } from '../../shared/leaveOrigin.ts';
 import { atTimeWords } from '../../shared/reminderTitle.ts';
 import { applyPrepToPlan, nightBeforeWords } from '../../shared/prepNote.ts';
+import { FLIGHT_LEAD_MINUTES, FLIGHT_LABEL, flightWords, connectionWords, isConnection, flightSpan } from '../../shared/flight.ts';
+import { judgeFlight } from '../../shared/flightJudge.ts';
 // (Re-saved Oct 13 2026 after shared/captureToTasks.ts: the reminder at a task's own time saves the words schedulePush sent it with.)
 
 const openai = lean(new OpenAI({
@@ -68,11 +71,17 @@ function getDayOnlyEventSchedule(title) {
 // "I should have gotten a reminder way earlier in the day reminding me it was
 // happening today … now it's too late for me to decide to go." A morning
 // event already has its hour-before in the morning.
-function getEventSchedule(lead, afternoonOrLater) {
+// `flight` (shared/flight.ts; Anna, Dec 3 2026: "Yes flights"): the heads-up
+// is 3 hours before the flight leaves, in place of the hour before or the
+// drive-time "leave now", and it is marked their_time so every booking path
+// sends it at that time even inside quiet hours (a 7 AM flight's at 4 AM).
+function getEventSchedule(lead, afternoonOrLater, flight = false) {
   return [
     { days_before: 1, hour: 20, minute: 0, relative_minutes_before: null, label: 'night before' },
     ...(afternoonOrLater ? [{ days_before: 0, hour: 9, minute: 0, relative_minutes_before: null, label: 'morning of' }] : []),
-    { days_before: null, hour: null, minute: null, relative_minutes_before: lead ? lead.leadMinutes : 60, label: lead ? 'leave now' : '1 hour before' },
+    flight
+      ? { days_before: null, hour: null, minute: null, relative_minutes_before: FLIGHT_LEAD_MINUTES, label: FLIGHT_LABEL, their_time: true }
+      : { days_before: null, hour: null, minute: null, relative_minutes_before: lead ? lead.leadMinutes : 60, label: lead ? 'leave now' : '1 hour before' },
     { days_before: null, hour: null, minute: null, relative_minutes_before: 0, label: 'at the time' },
   ];
 }
@@ -89,6 +98,9 @@ function getEventSchedule(lead, afternoonOrLater) {
 function leaveNowBody(t, lead) {
   if (!lead) return `Time to head out for "${t}". 🚗`;
   const from = lead.fromWords ? ` ${lead.fromWords}` : ' away';
+  // Farther than the 3-hour head start it rings at: leaving then is already
+  // late, so it must not say "to get there on time" (shared/travelLead.ts).
+  if (lead.pastHeadStart) return `"${t}" is about ${lead.driveMinutes} min${from}. Leave as soon as you can. 🚗`;
   return lead.inTraffic
     ? `"${t}" is about ${lead.driveMinutes} min${from} with expected traffic, so head out now to get there on time. 🚗`
     : `"${t}" is about ${lead.driveMinutes} min${from}, so head out now to get there on time. 🚗`;
@@ -165,6 +177,8 @@ function getEventNotificationText(label, title, lead, whenToday) {
       body: leaveNowBody(t, lead),
     },
     'at the time': { title: `🔔 ${t}`, body: `It's time — "${t}". You've got this! 💪` },
+    // A flight's heads-up (shared/flight.ts).
+    [FLIGHT_LABEL]: flightWords(title),
   };
 
   return templates[label] || { title: `🎉 ${t}`, body: `Reminder: ${t}` };
@@ -215,11 +229,15 @@ async function aiHandledRequest(req) {
     // ask; one with a note gets "Prep: <note>" on every reminder. Callers
     // pass both; one that only names the task has them read off it, so no
     // booking path can forget the note.
+    // The task as saved, when it is read here (for prep below, and for
+    // whether it is a flight): read once.
+    let ownRead: any;
     let prepWorthy = parsedBody.prepWorthy === true;
     let prepNote = typeof parsedBody.prepNote === 'string' ? parsedBody.prepNote : '';
     if (classification === 'event' && parsedBody.prepWorthy === undefined && parsedBody.prepNote === undefined && typeof taskId === 'string' && taskId) {
       try {
         const own = await base44.asServiceRole.entities.Task.get(taskId);
+        ownRead = own || null;
         prepWorthy = own?.prep_worthy === true;
         prepNote = typeof own?.prep_note === 'string' ? own.prep_note : '';
       } catch { /* a task not found yet: no prep */ }
@@ -235,6 +253,26 @@ async function aiHandledRequest(req) {
     // morning of", "just once"). When there is one, the fixed ladders below are
     // skipped and the planner is told to obey it over every rule of its own.
     const wish = typeof reminderWish === 'string' ? reminderWish.trim().slice(0, 200) : '';
+    // FLIGHTS (shared/flight.ts; Anna, Dec 3 2026). Only a timed event with no
+    // reminder instruction of their own is asked about. The answer comes from
+    // the caller (`isFlight`), else from the task (Task.is_flight, read once
+    // and kept), else from the model now. No answer is not a yes: the plain
+    // plan, and `is_flight` goes back null so nothing saves a guess.
+    // A caller holding the task says what it says (`isFlight`: true, false,
+    // or null for not read yet); one that only names the task has it read here.
+    const flightAsked = classification === 'event' && !timelessEvent && !dayOnly && !wish;
+    let isFlight = typeof parsedBody.isFlight === 'boolean' ? parsedBody.isFlight : null;
+    if (flightAsked && isFlight === null && !('isFlight' in parsedBody) && typeof taskId === 'string' && taskId) {
+      if (ownRead === undefined) {
+        try { ownRead = (await base44.asServiceRole.entities.Task.get(taskId)) || null; } catch { ownRead = null; }
+      }
+      if (typeof ownRead?.is_flight === 'boolean') isFlight = ownRead.is_flight;
+    }
+    // Asked now, and answered while the place the drive starts from is looked
+    // up below, so the plan is not held up by it.
+    const flightAnswer = flightAsked && isFlight === null
+      ? judgeFlight(title, location, user?.email || (typeof ownerEmail === 'string' ? ownerEmail.trim() : '') || '', 'generateReminderSchedule')
+      : Promise.resolve(isFlight);
     // A task with a real place attached gets a travel-aware "leave now" instead
     // of a blanket hour: measured drive time from the user's home circle center
     // + cushion. Service-role callers (captureToTasks) have no session, so they
@@ -247,7 +285,8 @@ async function aiHandledRequest(req) {
     // out of the "event before it" look).
     let from = null;
     let origin = getHomeOrigin(user) || homeOrigin || '';
-    if (location && !dayOnly && !timelessEvent) {
+    // (Not for a known flight: its heads-up is 3 hours before, no drive is measured.)
+    if (location && !dayOnly && !timelessEvent && isFlight !== true) {
       let owner = user;
       if (!owner && typeof ownerEmail === 'string' && ownerEmail.trim()) {
         try { owner = (await base44.asServiceRole.entities.User.filter({ email: ownerEmail.trim() }))?.[0] || null; } catch { owner = null; }
@@ -257,7 +296,30 @@ async function aiHandledRequest(req) {
         if (from?.origin) origin = from.origin;
       }
     }
-    let lead = dayOnly || timelessEvent || from?.samePlace
+    isFlight = await flightAnswer;
+    const flight = flightAsked && isFlight === true;
+    // A CONNECTION keeps the hour before (shared/flight.ts): 3 hours before it
+    // leaves, another flight of theirs is not over yet. Neither kind of flight
+    // gets a drive-time "leave now".
+    let connection = false;
+    if (flight) {
+      const who = user?.email || (typeof ownerEmail === 'string' ? ownerEmail.trim() : '');
+      if (who) {
+        try {
+          const theirs = ((await base44.asServiceRole.entities.Task.filter({ notification_recipient_email: who, status: 'active', is_flight: true })) || [])
+            .filter((o) => o && o.id !== taskId && !o.silenced);
+          // How long each runs in their calendar, where the task itself does not say.
+          const lengths = theirs.length ? await calendarLengths(base44, theirs) : {};
+          connection = isConnection(new Date(scheduledDateISO).getTime(), theirs.map((o) => flightSpan(o, lengths[String(o.id)])));
+        } catch { connection = false; }
+      }
+    }
+    // Added less than 3 hours before it leaves: that moment has gone, so the
+    // hour before, as it had before this rule (never nothing in between).
+    const lateForThree = flight && new Date(scheduledDateISO).getTime() - FLIGHT_LEAD_MINUTES * 60 * 1000 <= Date.now() + 2 * 60 * 1000;
+    const flightHour = flight && (connection || lateForThree);
+    if (flight) console.log(`[generateReminderSchedule] "${title}" is a flight: ${connection ? 'a connection, the hour before' : lateForThree ? 'less than 3 hours away, the hour before' : '3 hours before'}`);
+    let lead = dayOnly || timelessEvent || flight || from?.samePlace
       ? null
       : await getTravelLead(location || '', origin, scheduledDateISO, { avoidTolls: noTolls });
     if (lead) {
@@ -312,12 +374,15 @@ async function aiHandledRequest(req) {
       return Response.json({ reminders });
     }
     if (classification === 'event' && !wish) {
-      const schedule = getEventSchedule(lead, scheduledLocal.hour >= 12);
+      const schedule = getEventSchedule(lead, scheduledLocal.hour >= 12, flight && !flightHour);
       // The event's own clock time, as the owner reads it ("5:00 PM").
       const whenToday = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(scheduled);
       const notes = ownerCanRecord && !dayOnly ? await notesWouldHelp(title, location) : false;
       const reminders = schedule.map(r => {
-        const text = (notes && notesText(r.label, title)) || getEventNotificationText(r.label, title, lead, whenToday);
+        const text = (notes && notesText(r.label, title))
+          // A flight that keeps the hour before (a connection, or added too
+          // late for the 3 hours): in a flight's words.
+          || (flightHour && r.label === '1 hour before' ? connectionWords(title) : getEventNotificationText(r.label, title, lead, whenToday));
         return {
           days_before: r.days_before,
           hour: r.hour,
@@ -326,11 +391,13 @@ async function aiHandledRequest(req) {
           label: (notes && NOTES_LABELS[r.label]) || r.label,
           notification_title: text.title,
           notification_body: text.body,
+          // Goes out at this time, quiet hours or not (a flight's heads-up).
+          ...(r.their_time === true ? { their_time: true } : {}),
         };
       });
       const withPrepPlan = applyPrepToPlan(reminders, prepTask, { when: whenToday });
       console.log(`[generateReminderSchedule] Event schedule for "${title}" — ${reminders.length} reminders${notes ? ', worded for recording notes' : ''}${prepNote.trim() ? ', with the prep note' : prepWorthy ? ', the night before asks for prep' : ''}`);
-      return Response.json({ reminders: withPrepPlan });
+      return Response.json({ reminders: withPrepPlan, is_flight: isFlight });
     }
 
     // ── Day-only tasks ("remind me to do X on [day]") ──────────────────────

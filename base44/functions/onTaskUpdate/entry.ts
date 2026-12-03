@@ -1,3 +1,4 @@
+// Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". A flight (Task.is_flight) that is un-completed gets "3 hours before" back, not the hour before, and it goes out inside quiet hours. Also bundled shared/travelLead.ts: a "leave now" re-timed for a place farther than the 3-hour head start no longer says "head out now to get there on time", and a place more than 10 hours' drive away gets the plain hour before.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 16 2026 (late) so the bundled shared/reminderTitle.ts and alarmScreen.ts are picked up: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text"), which the phone's new alarm screen (build 49) needs to show that button. Nothing else changes here.
 // Nov 15 2026 (later): the Smart Reminders planner now reads whether a text-someone task's text is typed yet (cronSmartTaskNudge, one fact on the task's line), so texts_someone, text_person and text_message joined PLANNER_FIELDS: typing the text marks that person's plan out of date like any other edit the planner reads.
@@ -30,6 +31,7 @@ import { getTravelLead } from '../../shared/travelLead.ts';
 import { leaveOriginFor, fromWords, CHAIN_GAP_MS, ASSUMED_EVENT_MS, eventEndMs, calendarLengths } from '../../shared/leaveOrigin.ts';
 import { withPrep, prepNoteOf, rewordEntryForPrep } from '../../shared/prepNote.ts';
 import { aiServe } from '../../shared/aiPerson.ts';
+import { FLIGHT_LEAD_MINUTES, FLIGHT_LABEL, flightWords } from '../../shared/flight.ts';
 
 const ONESIGNAL_APP_ID = Deno.env.get('ONESIGNAL_APP_ID');
 const ONESIGNAL_REST_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY');
@@ -403,6 +405,9 @@ async function retimeLead(base44: any, owner: any, task: any, why: string): Prom
     const id = task?.id;
     if (!task || !id || task.status !== 'active' || task.classification !== 'event') return false;
     if (task.day_only_task || task.parent_task_id || task.silenced || task.birthday_person) return false;
+    // A flight's heads-up is 3 hours before it leaves, never a drive time
+    // (shared/flight.ts): nothing here to re-time.
+    if (task.is_flight === true) return false;
     const place = String(task.location || '').trim();
     const startMs = utcMs(task.event_time || task.next_reminder);
     if (!Number.isFinite(startMs) || startMs <= Date.now() + 5 * 60000) return false;
@@ -435,7 +440,11 @@ async function retimeLead(base44: any, owner: any, task: any, why: string): Prom
     const words = lead
       ? {
         title: `🚗 Time to leave — ${short}`,
-        body: lead.inTraffic
+        // Farther than the 3-hour head start: leaving then is already late,
+        // so no "to get there on time" (shared/travelLead.ts, Dec 3 2026).
+        body: lead.pastHeadStart
+          ? `"${short}" is about ${lead.driveMinutes} min ${whence}. Leave as soon as you can. 🚗`
+          : lead.inTraffic
           ? `"${short}" is about ${lead.driveMinutes} min ${whence} with expected traffic, so head out now to get there on time. 🚗`
           : `"${short}" is about ${lead.driveMinutes} min ${whence}, so head out now to get there on time. 🚗`,
       }
@@ -964,7 +973,12 @@ async function handleTaskEvent(req: Request): Promise<Response> {
         { at: eventMs, label: 'morning of', title: `📅 ${t}`, body: `Just a reminder: "${t}" is today.` },
       ] : isEvent && eventMs > now ? [
         { at: eventMs - 24 * 60 * 60 * 1000, label: 'night before', title: `🎉 ${t}`, body: `Heads up! Your "${t}" is tomorrow. Don't forget to prep! ✨` },
-        { at: eventMs - 60 * 60 * 1000, label: '1 hour before', title: `⏰ ${t}`, body: `Almost time! Your "${t}" is in about an hour. Time to head out! 🚗` },
+        // A flight (shared/flight.ts; Anna, Dec 3 2026): 3 hours before in
+        // place of the hour before, at that time even inside quiet hours
+        // (while that moment is still ahead; after it, the hour before).
+        data.is_flight === true && eventMs - FLIGHT_LEAD_MINUTES * 60 * 1000 > now
+          ? { at: eventMs - FLIGHT_LEAD_MINUTES * 60 * 1000, label: FLIGHT_LABEL, ...flightWords(data.title), theirs: true }
+          : { at: eventMs - 60 * 60 * 1000, label: '1 hour before', title: `⏰ ${t}`, body: `Almost time! Your "${t}" is in about an hour. Time to head out! 🚗` },
         // One minute before the start (Anna, Oct 29 2026: "exactly one minute before an event").
         { at: eventMs - 60 * 1000, label: 'at the time', title: `🔔 ${t}`, body: `It's time — "${t}". You've got this! 💪` },
       ] : timed && data.deadline_style !== 'by' && clockMs > now ? [
@@ -984,7 +998,7 @@ async function handleTaskEvent(req: Request): Promise<Response> {
       const backTz = userTimeZone(user);
       const backTask = { ...old_data, ...data };
       for (const c of candidates.filter((x) => x.at > now)) {
-        if (!nagsThroughNight(backTask) && !isTimeTheySet(backTask, c.at, backTz)) {
+        if (!nagsThroughNight(backTask) && (c as any).theirs !== true && !isTimeTheySet(backTask, c.at, backTz)) {
           const placed = placeAppReminder(c.at, eventNoClock ? null : isEvent ? eventMs : clockMs, backQuiet, backTz);
           if (placed == null || placed <= now) continue;
           if (placed !== c.at && newSchedule.some((x) => Math.abs(Date.parse(x.send_at) - placed) < 5 * 60 * 1000)) continue;
@@ -998,6 +1012,7 @@ async function handleTaskEvent(req: Request): Promise<Response> {
           label: c.label,
           notification_title: c.title,
           notification_body: c.body,
+          ...((c as any).theirs === true ? { their_time: true } : {}),
         });
         if (notificationId) newIds.push(notificationId);
       }
