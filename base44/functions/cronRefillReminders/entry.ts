@@ -2067,7 +2067,7 @@ Deno.serve(aiServe(async (req) => {
 //  { runFlights: true, email } (owner only) does it for real for that one
 //  account, now, without moving the mark (how it was first run, on Anna's own
 //  account, before FLIGHTS_PASS_LIVE was switched on for everyone).
-// On for everyone since Dec 3 2026, 8:25 AM CST: the first run, on Anna's own
+// On for everyone since Dec 3 2026, 8:16 AM CST: the first run, on Anna's own
 // account, read her 8 timed events right (4 flights, 4 not), re-planned the one
 // flight with an hour-before to 3 hours before, and left her connection its
 // hour before.
