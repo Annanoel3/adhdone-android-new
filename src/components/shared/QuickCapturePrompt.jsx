@@ -1900,7 +1900,11 @@ const NOTES_BUILD_ON_PLAY = true;
 const LATER_BUILD_ON_PLAY = true;
 const NEWEST_BUILD = 51;
 // Account ids that never get this card (see the check in AppUpdatePrompt).
-const UPDATE_CARD_NEVER = new Set(['6aee4d3935b1c7e3c2cadb90']);
+// Empty since Dec 3 2026. It held one account, added Nov 6 2026 when that
+// person had joined on build 47 the hour build 48 went out. Anna, Dec 3 2026:
+// "Remove the skip. I only said that back then since the person was brand
+// new." A brand-new account is covered by the first-day rule in the check.
+const UPDATE_CARD_NEVER = new Set([]);
 const hasQuietHoursBuild = () =>
   typeof window !== 'undefined' &&
   typeof window.Capacitor?.Plugins?.AlarmBridge?.quietFor === 'function';
@@ -2084,9 +2088,8 @@ export function AppUpdatePrompt({ user, theme }) {
     if (!NEWEST_BUILD_ON_PLAY) return;
     checked.current = true;
     // Accounts Anna asked never to be shown this card (by account id, so no
-    // name or email ships in the app). Nov 6 2026: a brand-new account that
-    // joined on build 47 the hour build 48 went out ("dont show the update
-    // popup to that user").
+    // name or email ships in the app). Nobody is on that list since Dec 3
+    // 2026 (see UPDATE_CARD_NEVER).
     if (UPDATE_CARD_NEVER.has(String(user?.id || ''))) return;
     // Not on an account's first day (Anna, Nov 2 2026: "you can hide the
     // update card on the first day"). Jordan's very first open, Nov 1, was an
