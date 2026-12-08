@@ -46,6 +46,7 @@ import TaskDecompositionModal from "./TaskDecompositionModal";
 import SmartReminderEditor from "./SmartReminderEditor";
 import AddSubTaskCard from "./AddSubTaskCard";
 import ReminderTypeSelector, { getCurrentReminderType } from "./ReminderTypeSelector";
+import { ownTimeStamp, routineStyle, staysDeadline } from "../utils/ownTime";
 import { supportsAlarms, alertStyleFor, refreshAlarms, requestAlarmPermissions } from "../utils/widgetBridge";
 import { AlertStyleInfo } from "../shared/QuickCapturePrompt";
 import VoiceTaskInput from "./VoiceTaskInput";
@@ -851,14 +852,25 @@ Return JSON:
       const dueISO = dayOnly && !isRhythmTask
         ? new Date(nextReminder.getFullYear(), nextReminder.getMonth(), nextReminder.getDate(), 23, 59, 0, 0).toISOString()
         : nextReminder.toISOString();
-      const becomesDeadline = styleFix.deadline_style === 'by';
       // A time picked here is one they set themselves: it may go off inside
       // their quiet hours (RULES.md §9 Q4).
       const timeStated = !dayOnly;
+      // ...and it is the task's own time from here on (utils/ownTime.js, Dec 8
+      // 2026): filed 'once' when the task had no rhythm of its own, which is
+      // what the phone's alarm, the hourly booking job and Smart Reminders
+      // look for; and for a repeating task it is the time it rings each
+      // round, so a "by" it still carried is dropped. Both were missing, so
+      // the reminder the confirmation below promises was a plain notification
+      // for someone on alarms, or was never booked at all.
+      const ownTimeFix = ownTimeStamp(task, { dayOnly, picked: !dayOnly, styleAfter: styleFix.deadline_style || T.deadline_style });
+      const routineFix = routineStyle(T, { repeating: isRepeatTask, rhythm: isRhythmTask, dayOnly });
+      // A deadline once this is saved (it was one, or just became one): what
+      // it is told is "until then", never "at" (nothing is booked AT a "by" time).
+      const becomesDeadline = staysDeadline(T, { styleFix, routine: routineFix });
       // A new task's first booking still on its way cancels itself now
       // instead of ringing the old time (notificationOwnership.js).
       noteTaskTimeChanged(task.id);
-      onUpdate({ ...task, ...also, next_reminder: nextReminder.toISOString(), due_date: dueISO, day_only_task: dayOnly, anchor_time: namedTime, time_stated: timeStated, ...styleFix });
+      onUpdate({ ...task, ...also, next_reminder: nextReminder.toISOString(), due_date: dueISO, day_only_task: dayOnly, anchor_time: namedTime, time_stated: timeStated, ...styleFix, ...routineFix, ...ownTimeFix });
       const savedRdNow = `${nextReminder.getFullYear()}-${String(nextReminder.getMonth()+1).padStart(2,'0')}-${String(nextReminder.getDate()).padStart(2,'0')}`;
       const savedRtNow = `${String(nextReminder.getHours()).padStart(2,'0')}:${String(nextReminder.getMinutes()).padStart(2,'0')}`;
       setReminderDate(savedRdNow);
@@ -879,7 +891,9 @@ Return JSON:
             : `Due by ${nextReminder.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })} — you'll be reminded until then.`)
           : dayOnly
             ? `Due ${nextReminder.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} — you'll be reminded the night before and that day.`
-            : `You'll be reminded an hour before and at ${nextReminder.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}`,
+            // An event has its heads-ups; a task with a time has the one
+            // reminder at that time (it said "an hour before and at" for both).
+            : `You'll be reminded ${T.classification === 'event' ? 'an hour before and at' : 'at'} ${nextReminder.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}`,
       });
 
       lastTimeSaveRef.current = (async () => {
@@ -970,6 +984,7 @@ Return JSON:
             anchor_time: namedTime,
             time_stated: timeStated,
             ...styleFix,
+            ...routineFix,
           };
           await Task.update(task.id, {
             ...also,
@@ -979,6 +994,8 @@ Return JSON:
             anchor_time: namedTime,
             time_stated: timeStated,
             ...styleFix,
+            ...routineFix,
+            ...ownTimeFix,
             onesignal_notification_ids: [],
             reminder_schedule: [],
           });
@@ -1033,6 +1050,7 @@ Return JSON:
             anchor_time: namedTime,
             time_stated: timeStated,
             ...styleFix,
+            ...ownTimeFix,
             onesignal_notification_ids: newNotificationIds,
             // A plan that was booked has just been saved by the scheduler
             // itself (reminder_schedule, with each entry's own id and time);
@@ -1791,8 +1809,16 @@ Return JSON:
       ? planIds
       : [...(task.onesignal_notification_ids || []), ...planIds]
     )).filter((id) => id && !String(id).startsWith('planned_'));
+    // The clock time already on the task becomes the time it rings each
+    // round (the "one reminder each time" below): filed as its own time, and
+    // no longer a "by" deadline, which never gets a reminder at its time
+    // (utils/ownTime.js, Dec 8 2026). Without this the line below was said
+    // and nothing was booked.
+    const hasClock = !task.day_only_task && !!task.next_reminder;
     const updates = {
       ...repeat,
+      ...(hasClock ? ownTimeStamp(task, { picked: true }) : {}),
+      ...routineStyle(task, { repeating: true, rhythm: isRhythm, dayOnly: !hasClock }),
       reminder_schedule: [],
       onesignal_notification_ids: isRhythm
         ? (task.onesignal_notification_ids || []).filter((id) => !oldIds.includes(id))

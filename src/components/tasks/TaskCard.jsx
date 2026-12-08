@@ -51,6 +51,7 @@ import RecordNotesButton from "./RecordNotesButton";
 
 import SubtaskProgressBar from "@/components/tasks/SubtaskProgressBar";
 import { noteTaskTimeChanged } from "../utils/notificationOwnership";
+import { ownTimeStamp, routineStyle } from "../utils/ownTime";
 import { dayForRepeatTime, repeatValueOf, repeatFieldsOf, repeatShortLabel, monthlyRuleOf, monthlyRuleValue, dayForMonthlyRule } from "../utils/repeatTime";
 import MonthlyRuleFields from "./MonthlyRuleFields";
 
@@ -612,6 +613,28 @@ export default function TaskCard({
             : {}),
         ...(opts.also || {}),
       };
+      // A task with no rhythm of its own that leaves here with a clock time is
+      // filed as one with a time of its own ('once'), the way the repeat pill
+      // below always has (commitRepeat). utils/ownTime.js, Dec 8 2026: a task
+      // moved to tomorrow from this chip stayed unfiled, Smart Reminders was
+      // shown "no date" for it, and it rang twice the same day.
+      const ownTime = interval ? {} : ownTimeStamp(task, {
+        dayOnly: !newTime && !!task.day_only_task,
+        picked: !!newTime,
+        styleAfter: namedTime.deadline_style || task.deadline_style,
+      });
+      Object.assign(namedTime, ownTime);
+      // And a clock time picked for a repeating task is the time it rings
+      // each round, so a "by" it still carried is dropped and its reminder at
+      // that time is booked below (the same rule as Task Details).
+      const after = { ...task, ...(opts.also || {}) };
+      if (newTime && (!interval || interval === 'once')) {
+        Object.assign(namedTime, routineStyle(after, {
+          repeating: !!after.recurrence_pattern && after.recurrence_pattern !== 'none',
+          rhythm: false,
+          dayOnly: false,
+        }));
+      }
 
       // Optimistic — update UI instantly
       if (onUpdateTask) onUpdateTask({ ...task, next_reminder: nextReminder.toISOString(), ...namedTime });

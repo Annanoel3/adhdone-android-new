@@ -4059,7 +4059,8 @@ function zoneClock(ms: number, timeZone: string, hour: number, minute: number): 
 // moment, the words, and everything else as usual. Nothing is forced in code:
 // a forced send at the window's start went out in the middle of a work
 // morning (preview, Nov 8 2026). Over once its first nudge has gone out, the
-// task is done, or 2 days after the tap.
+// task is done, they have given the task a clock time of their own (Dec 8
+// 2026), or 2 days after the tap.
 const FIRST_WIN_FROM_MS = 90 * 60 * 1000;
 const FIRST_WIN_UNTIL_MS = 5 * 60 * 60 * 1000;
 
@@ -4089,6 +4090,13 @@ function firstWinFor(user: any, pool: any[], schedule: any[], nowMs: number, tim
       && norm(t.original_input).includes(words))
     .sort((a: any, b: any) => utcMs(a.created_date) - utcMs(b.created_date))[0];
   if (!task) return null;
+  // They have since given it a clock time of their own (Task Details, the
+  // card's pills): that time is its reminder now, and FIRST WIN is over.
+  // Dec 5 2026: someone picked "Later today" and five minutes later set the
+  // task for 9 PM herself. The planner was still told to aim for 11:58 AM to
+  // 3:28 PM, on the same line as the 9 PM, and sent nothing that day (the
+  // reminder at 9 PM was never booked either: src/components/utils/ownTime.js).
+  if (task.time_stated === true && !task.day_only_task) return null;
   // Its first nudge already went out: done.
   if ((pastNudgesFor(schedule).get(task.id) || []).some((x) => x.at >= at)) return null;
   const noQuiet = startMin === endMin;

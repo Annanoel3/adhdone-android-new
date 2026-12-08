@@ -137,6 +137,7 @@ import RepeatOfferPopup from "./components/tasks/RepeatOfferPopup";
 import WhatsNextPopup from "./components/tasks/WhatsNextPopup";
 import IdeaSavedNotice from "./components/tasks/IdeaSavedNotice";
 import WebAddressFooter from "./components/shared/WebAddressFooter";
+import { QUIET_CHOICES, quietSteps, quietLabel } from "./components/utils/quietLengths";
 import {
   Dialog,
   DialogContent,
@@ -201,12 +202,15 @@ const SPECIAL_MODE_LABELS = {
   spring: 'Spring 🌸',
 };
 
-// "Quiet notifications" in the side menu: the same 1, 2 or 3 hour quiet as the
-// pinned notification's and the Today widget's buttons, for people who use
-// neither. The quiet lives on the phone (AlarmBridge.quietFor → ReminderPause):
+// "Quiet notifications" in the side menu: the same quiet as the pinned
+// notification's and the Today widget's buttons, for people who use neither.
+// The quiet lives on the phone (AlarmBridge.quietFor → ReminderPause):
 // reminders and alarms still arrive, just with no sound, vibration or pop-up,
 // and it ends on its own. Only app builds that have quietFor offer it; older
 // builds and the website never show the menu item.
+// Up to 12 hours from here since Dec 8 2026 (utils/quietLengths.js): the phone
+// takes 1 to 3 hours a call, so a longer quiet is that call made a few times,
+// each one adding onto the last. No new build needed for it.
 function useQuietNotifications() {
   const [plugin, setPlugin] = useState(null);
   const [state, setState] = useState({ quiet: false, until: 0, untilLabel: '' });
@@ -276,7 +280,16 @@ function useQuietNotifications() {
     available: !!plugin,
     ...state,
     refresh,
-    quietFor: (hours, extend = false) => run(() => plugin.quietFor({ hours, extend })),
+    quietFor: (hours, extend = false) => run(async () => {
+      let last = null;
+      const steps = quietSteps(hours);
+      for (let i = 0; i < steps.length; i++) {
+        // The first call starts the quiet (or adds onto one, for "Add…");
+        // every call after it adds onto what the one before it set.
+        last = await plugin.quietFor({ hours: steps[i], extend: extend || i > 0 });
+      }
+      return last || plugin.quietStatus();
+    }),
     quietOff: () => run(() => plugin.quietOff()),
   };
 }
@@ -1445,6 +1458,7 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
                 <div className="grid grid-cols-2 gap-2 pt-2">
                   <Button
                     variant="outline"
+                    className="col-span-2"
                     onClick={() => { quietNotifications.quietOff(); setShowQuietPicker(false); }}
                   >
                     Sound back on
@@ -1455,16 +1469,22 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
                   >
                     Add 1 hour
                   </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => { quietNotifications.quietFor(3, true); setShowQuietPicker(false); }}
+                  >
+                    Add 3 hours
+                  </Button>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2 pt-2">
-                  {[1, 2, 3].map((h) => (
+                  {QUIET_CHOICES.map((h) => (
                     <Button
                       key={h}
                       variant="outline"
                       onClick={() => { quietNotifications.quietFor(h); setShowQuietPicker(false); }}
                     >
-                      {h === 1 ? '1 hour' : `${h} hours`}
+                      {quietLabel(h)}
                     </Button>
                   ))}
                 </div>
