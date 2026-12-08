@@ -101,6 +101,7 @@ import { leftOut as leftOutOfRightThen, ownTimeNear, chainAt, silentRings, heldU
 import { judgeRightThen, bookRing, dropRings, ringWords } from '../../shared/rightThenJudge.ts';
 import { taskRingsAsAlarm, getReminderContent } from '../../shared/reminderTitle.ts';
 import { oneTaskOnly, ONE_TASK_NEXT_MS } from '../../shared/oneTask.ts';
+import { nextRoundIds, countsOnDayOne, nextRoundNote } from '../../shared/nextRound.ts';
 
 // lean (shared/aiCost.ts) counts tokens per feature and marks the brief as
 // the part of the request OpenAI keeps and reuses (Anna, Nov 22 2026:
@@ -535,6 +536,9 @@ Deno.serve(aiServe(async (req) => {
     const fixedByUser: Record<string, any[]> = {};
     const completedTaskIds = new Set<string>();
     const silencedTaskIds = new Set<string>();
+    // A REPEATING TASK'S NEXT ROUND IS NOT A FIRST-DAY TASK (shared/nextRound.ts):
+    // the tasks that are a next round, made when the round before was checked off.
+    const roundIds = nextRoundIds(allTasks);
     // Finished top-level tasks per user: when (for her rule that a person's
     // own history only shapes their reminders after 10 finished tasks spread
     // over at least a week) and what (today's, as context).
@@ -1670,6 +1674,20 @@ Deno.serve(aiServe(async (req) => {
             const made = utcMs(user.signed_up_at || user.created_date);
             return Number.isFinite(made) && nowMs - made < DAY_MS && !sentLog.some((l: any) => l && !l.skip);
           })(),
+          // The open tasks NEW HERE does not count (shared/nextRound.ts; Anna,
+          // Dec 8 2026: "Quiet next round"): a repeating task's next round
+          // whose day is still ahead. Never allowed to stop a plan.
+          laterRounds: (() => {
+            try {
+              return new Set<string>(pool.filter((t: any) => {
+                const ms = taskDateMs(t);
+                return !countsOnDayOne(t, roundIds, Number.isFinite(ms) ? dayOf(ms) : '', todayStr);
+              }).map((t: any) => String(t.id)));
+            } catch (e) {
+              console.error(`[SMART NUDGE] next rounds could not be worked out for ${email}:`, (e as any)?.message || e);
+              return new Set<string>();
+            }
+          })(),
           // Joined in the last 3 days, past their first day, and not back in
           // the app since that first day (Anna, Nov 2 2026, yes to "someone who
           // joined in the last 3 days and hasn't been back should get one
@@ -2662,6 +2680,9 @@ interface PlanContext {
   dayStart?: string;
   // Joined in the last day, nothing from Smart Reminders yet.
   newAccount?: boolean;
+  // Open tasks NEW HERE does not count: a repeating task's next round whose
+  // day is still ahead (shared/nextRound.ts).
+  laterRounds?: Set<string>;
   // Joined in the last 3 days, not back since their first day (EARLY DAYS).
   earlyDays?: boolean;
   // They answered No to "Are your reminders helping?": one a day (ONE A DAY).
@@ -3628,7 +3649,18 @@ async function generateDailySchedule(tasks: any[], ctx: PlanContext): Promise<an
     // EARLY DAYS takes over once their first day is over: NEW HERE goes by
     // "joined in the last 24 hours", so on a second morning it also said
     // "they joined ADHDone today" (Connie, Nov 2 2026, preview).
-    if (ctx.newAccount && !ctx.earlyDays) out.push('NEW HERE: they joined ADHDone today, and nothing from you has reached them yet. These are their first tasks. Make sure at least one of them gets a mention today, at a waking hour, even one with no date or a low priority, so they see the app actually work. Not tomorrow.');
+    if (ctx.newAccount && !ctx.earlyDays) {
+      // A REPEATING TASK'S NEXT ROUND IS NOT A FIRST-DAY TASK (shared/nextRound.ts;
+      // Anna, Dec 8 2026: "Quiet next round"). One made by checking off the
+      // round before it, with its day still ahead, does not count. Nothing
+      // else open: NEW HERE is not said. Otherwise the planner is told which
+      // numbers on its list they are.
+      const later = ctx.laterRounds || new Set<string>();
+      const counting = [...tasks, ...notYet].filter((t: any) => !later.has(String(t.id)));
+      const laterNumbers = tasks.map((t: any, i: number) => (later.has(String(t.id)) ? i + 1 : 0)).filter((n: number) => n > 0);
+      const roundsNote = nextRoundNote(laterNumbers);
+      if (counting.length) out.push('NEW HERE: they joined ADHDone today, and nothing from you has reached them yet. These are their first tasks. Make sure at least one of them gets a mention today, at a waking hour, even one with no date or a low priority, so they see the app actually work. Not tomorrow.' + (roundsNote ? ` ${roundsNote}` : ''));
+    }
     if (ctx.earlyDays) out.push("EARLY DAYS: they joined ADHDone in the last three days and haven't opened the app since their first day. Bringing them back now matters more than usual: someone who comes back and finishes something on a second day is far more likely to stay. Make sure one mention from you reaches them today, at a moment that fits their day, even for a task with no date and nothing lost by waiting, worded to get them to open the app and finish one small thing (a first step counts). A reminder of their own that already went out today unanswered doesn't count as that mention. One well-timed mention is the goal, not several.");
     if (aboutMe.trim()) out.push(`What they told you about themselves, in their own words: ${aboutMe.trim()}`);
     if (work.lines.length) out.push(`Work schedule (${work.remote ? 'works from home' : 'goes in to work'}${work.quietAtWork ? '; they turned on "don\'t notify me at work", so nothing goes out during those hours' : ''}):\n${work.lines.map((l) => `- ${l}`).join('\n')}`);
