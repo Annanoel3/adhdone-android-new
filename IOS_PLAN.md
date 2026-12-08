@@ -239,3 +239,7 @@ Check on a device: keyboard covering inputs (no @capacitor/keyboard yet).
 5. RevenueCat (ADHDone project): add the App Store app; its appl_ key goes in
    RC_APPLE_KEY. App Store Connect: the two consumables, notes_1h and notes_5h.
 6. A borrowed iPhone with TestFlight for testing.
+
+## Due while silenced: for the next iPhone build (Dec 8 2026)
+
+Android (the build after 51) keeps a reminder quiet when it was due while ADHDone was silenced but the phone only got it after the silence ended (`ReminderPause.wasSilencedAt`, RULES.md §5 "Silenced means silent for everything"). The iPhone extension (`NotificationService.swift`) only looks at whether ADHDone is silenced at the moment the push arrives (`SharedStore` `quietUntil`). To match: keep when the silence began next to `quietUntil`, stop erasing the end when it is turned off, and give no sound to a push whose send time was inside that span.

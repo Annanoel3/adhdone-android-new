@@ -56,6 +56,13 @@ public class AlarmReceiver extends BroadcastReceiver {
             ReminderPause.holdAlarm(context, e);
             return;
         }
+        // Due while ADHDone was silenced and only firing now (the phone was off, or the
+        // alarm could not be exact): quiet too (ReminderPause.wasSilencedAt).
+        if (e.at > 0L && !id.startsWith(AlarmScheduler.TIMER_ALARM_PREFIX) && ReminderPause.wasSilencedAt(context, e.at)) {
+            Log.d(TAG, "AlarmReceiver: " + id + " was due while silenced, showing it quietly instead of ringing");
+            ReminderPause.holdAlarm(context, e);
+            return;
+        }
         Log.d(TAG, "AlarmReceiver: ringing " + id);
         Intent ring = new Intent(context, AlarmService.class)
                 .setAction(AlarmService.ACTION_RING)

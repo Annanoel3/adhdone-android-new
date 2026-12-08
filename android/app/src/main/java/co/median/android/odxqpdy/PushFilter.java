@@ -149,6 +149,22 @@ public class PushFilter implements INotificationServiceExtension {
                 }
                 return;
             }
+            // Not silenced now, but this reminder was due while it was (the phone had no
+            // signal then, or the push was held back): it stays quiet like everything
+            // else from that silence, however late it lands (ReminderPause, Dec 8 2026).
+            long dueAt = data != null ? data.optLong("at", 0L) : 0L;
+            if (dueAt <= 0L && notification.getSentTime() > 0L) {
+                dueAt = notification.getSentTime() * 1000L;
+            }
+            if (dueAt > 0L && ReminderPause.wasSilencedAt(ctx, dueAt)) {
+                if (ReminderPause.isHeldShowing(ctx, taskId)) {
+                    event.preventDefault();
+                    return;
+                }
+                Log.d(TAG, "PushFilter: due while ADHDone was silenced, showing this late push quietly");
+                quietWithButtons(ctx, notification, data);
+                return;
+            }
             if (data != null && asksForAlarm(data)) {
                 // OneSignal re-delivers recent pushes every time the app starts
                 // fresh (its "restore"), and they come through this filter again.

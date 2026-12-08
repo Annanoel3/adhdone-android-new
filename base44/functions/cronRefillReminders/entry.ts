@@ -1,3 +1,4 @@
+// Dec 8 2026: owner check 2 ("Smart Reminders not re-planning") no longer counts an account whose Smart Reminders are paused by rule (smart_nudge_paused_at: a week with no sign of them, or reminders that were not helping). Nothing is planned while paused, so its "plan out of date" flag stays up and nothing is failing. On Dec 7 a calendar import on a paused account's phone marked its plan out of date and Anna was sent the alert.
 // Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". FLIGHTS ALREADY IN THE APP: once per event, the events nobody has read yet (Task.is_flight not set) are read by the model, one person's at a time (shared/flightJudge.ts), and each flight's hour-before or "leave now" still ahead is swapped for "3 hours before" (planned, marked their_time; the event pass right after books it, and the old push is cancelled). A connection (another flight of theirs is not over 3 hours before it leaves) keeps, or gets back, the hour before, and never a drive-time "leave now". Every flight still ahead is looked at each run, so a leg added or moved later is put right. Nothing is written for an event that is not a flight; User.flights_judged_through on the owner's phone account says how far the reading has got. A far-off event planned here saves is_flight with its plan.
 // Re-saved Nov 30 2026 so the bundled shared/nextCopy.ts is picked up: the next copy of a repeating task keeps the model's reading of whether it has to happen at its time (Task.right_then; RIGHT THEN, shared/rightThen.ts), so no round is read again. Nothing else changes here.
 // Nov 27 2026 (night): owner check 3 ("reminders never booked") leaves out a task dated beyond OneSignal's ~30-day window, or whose plan holds only planned entries not bookable yet: nothing can be booked for those yet, by design (the promotion loop books each entry once it comes inside the window). A new user's Feb 14 2027 event with its three reminders planned was reported at 9:32 PM as never booked.
@@ -292,7 +293,7 @@ Deno.serve(aiServe(async (req) => {
       // `copy`: which save of this file answered (the top line's date), so a
       // look right after a change can tell whether the new copy is the one
       // running yet (a save can land in the files while its upload fails).
-      return Response.json({ success: true, copy: '2026-12-03: flights', ...look });
+      return Response.json({ success: true, copy: '2026-12-08: check 2 skips paused accounts', ...look });
     }
 
     // A look at what the repeating-task rollover would do right now, changing
@@ -2909,6 +2910,12 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     // them every run". Check 11 says what is really wrong with such an
     // account.
     if (u.alarm_permissions?.notifications === false || (!u.app_platform && !u.app_build)) continue;
+    // Nor one whose Smart Reminders are paused by rule (cronSmartTaskNudge:
+    // a week with no sign of them, or reminders that were not helping).
+    // Nothing is planned while paused, so the flag stays up and nothing is
+    // failing. Dec 7 2026: a calendar import on a paused account's phone
+    // marked its plan out of date, and Anna was told it was not re-planning.
+    if (u.smart_nudge_paused_at) continue;
     const h = localHourIn(u.timezone || OWNER_TZ, now);
     if (h < 9 || h >= 22) continue;
     const dirtyAt = Date.parse(u.smart_nudge_dirty_at || '') || 0;

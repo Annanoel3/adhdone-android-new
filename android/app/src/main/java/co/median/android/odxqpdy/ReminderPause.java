@@ -27,12 +27,21 @@ import java.util.Date;
  * comes due shows as a quiet notification instead of ringing (AlarmReceiver). Nothing is
  * dropped, moved or rebooked. Timers the person started themselves (focus timer, sprint,
  * launchpad) still ring: they asked for those moments ago. The silence ends on its own.
+ *
+ * A reminder that was DUE during a silence stays quiet even when the phone only gets it
+ * after the silence has ended (wasSilencedAt; in the build after 51). Anna, Dec 3 2026:
+ * she silenced ADHDone for 3 hours at 6:30 AM, flew with the phone offline, and landed
+ * just after the 3 hours were up; the reminders from inside the silence came in then, with
+ * sound. Dec 8 2026: "if someone silences the app for however many hours, ALL reminders
+ * must go. Including reminders at a certain time, events etc".
  */
 final class ReminderPause {
 
     private static final String TAG = "ADHDone";
     private static final String PREFS = "adhdone_pause";
     private static final String KEY_UNTIL = "until";
+    /** When the silence that is on now, or the last one, began. 0 = not known. */
+    private static final String KEY_FROM = "from";
 
     static final String ACTION_SILENCE = "co.median.android.odxqpdy.SILENCE";
     static final String ACTION_UNSILENCE = "co.median.android.odxqpdy.UNSILENCE";
@@ -69,6 +78,16 @@ final class ReminderPause {
         return until(c) > System.currentTimeMillis();
     }
 
+    /**
+     * Was ADHDone silenced at this moment? True inside the silence that is on now, or
+     * the last one that ended. A reminder due then is shown quietly whenever the phone
+     * gets it (PushFilter, AlarmReceiver).
+     */
+    static boolean wasSilencedAt(Context c, long momentMs) {
+        long from = prefs(c).getLong(KEY_FROM, 0L);
+        return from > 0L && momentMs >= from && momentMs <= until(c);
+    }
+
     /** "2:40 PM" (or "14:40"), following the phone's own clock setting. */
     static String untilLabel(Context c) {
         return DateFormat.getTimeFormat(c).format(new Date(until(c)));
@@ -79,16 +98,24 @@ final class ReminderPause {
             return;
         }
         long now = System.currentTimeMillis();
+        // Still silenced (more hours added, or picked again): it began when it began.
+        boolean running = until(c) > now && prefs(c).getLong(KEY_FROM, 0L) > 0L;
         long base = extend ? Math.max(now, until(c)) : now;
         long end = base + hours * 60L * 60L * 1000L;
-        prefs(c).edit().putLong(KEY_UNTIL, end).apply();
+        SharedPreferences.Editor ed = prefs(c).edit().putLong(KEY_UNTIL, end);
+        if (!running) {
+            ed.putLong(KEY_FROM, now);
+        }
+        ed.apply();
         scheduleEnd(c, end);
         Log.d(TAG, "ReminderPause: silenced until " + end);
         refreshUi(c);
     }
 
     static void unsilence(Context c) {
-        prefs(c).edit().putLong(KEY_UNTIL, 0L).apply();
+        // Ended now, not erased: what was due inside it is still known (wasSilencedAt).
+        long now = System.currentTimeMillis();
+        prefs(c).edit().putLong(KEY_UNTIL, Math.min(until(c), now)).apply();
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am != null) {
             am.cancel(endIntent(c));
