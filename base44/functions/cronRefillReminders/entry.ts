@@ -126,8 +126,15 @@ const intervalMsMap = {
   'every_other_day': 2 * 24 * 60 * 60 * 1000,
 };
 
+// Timing marks in the log only (Dec 8 2026): cron-job.org gives up on this run
+// after 30 seconds, so each part's time is logged to see where the run goes.
+// Changes nothing the run does.
+let RUN_T0 = Date.now();
+const lap = (what: string) => console.log(`⏱️ [REFILL] ${what} at ${((Date.now() - RUN_T0) / 1000).toFixed(1)}s`);
+
 Deno.serve(aiServe(async (req) => {
   try {
+    RUN_T0 = Date.now();
     console.log('🔄 [REFILL] Starting reminder refill check...');
 
     if (req.method !== 'POST') {
@@ -145,6 +152,7 @@ Deno.serve(aiServe(async (req) => {
     const body: any = await req.json().catch(() => ({}));
     const onlyEmail = body && typeof body.onlyEmail === 'string' ? body.onlyEmail.trim() : '';
     if (!onlyEmail) await ledgerPrune(base44);
+    lap('ledger pruned');
 
     // Every profile, once: quiet hours are stored as local "HH:MM" on it, and
     // Focus Mode lives on it. Fetched before the tasks because the pass right
@@ -1675,6 +1683,7 @@ Deno.serve(aiServe(async (req) => {
   eventTasks.sort((a, b) => new Date(a.next_reminder || 0).getTime() - new Date(b.next_reminder || 0).getTime());
   const EVENT_PASS_BUDGET_MS = 3 * 60 * 1000;
 
+  lap('event pass start');
   for (const task of eventTasks) {
     if (Date.now() - now.getTime() > EVENT_PASS_BUDGET_MS) {
       console.warn('[REFILL] Event pass reached its time budget — the rest will be booked next run');
@@ -1798,6 +1807,8 @@ Deno.serve(aiServe(async (req) => {
       });
     }
   }
+
+  lap('event pass done');
 
   // ── Scheduled texts (📞) — hourly follow-ups on the day-of until sent ─────────
   // The initial reminder(s) are pre-scheduled via OneSignal at save time (9 AM
@@ -2016,6 +2027,7 @@ Deno.serve(aiServe(async (req) => {
     console.error('[REFILL] Second-push check failed:', e);
   }
 
+  lap('health check start');
   // The owner health check (see ownerHealthCheck below). Never fails the run.
   try {
     await ownerHealthCheck(base44, { allUsers, allTasks, now });
@@ -2859,6 +2871,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     }
   }
 
+  lap('health: OpenAI check done');
   // 1b. Is Smart Reminders running at all? It runs every 10 minutes and marks
   //     the owner's editor account when it finishes (smart_nudge_cron_ran_at).
   //     Oct 16 2026: Base44 failed to start the 9:49 AM run and then started
@@ -2956,6 +2969,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     problems.push({ title: '⚠️ ADHDone: reminders never booked', body: `${stuckBookings.length} task(s) have a time coming up and no reminder booked: ${names}.` });
   }
 
+  lap('health: checks 1b-3 done');
   // 4. Pushes in the last hour that OneSignal couldn't deliver, to people who
   //    were in the app this week (an uninstalled phone fails forever and is
   //    not news). Up to 12 looked up.
@@ -3036,6 +3050,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     }
   }
 
+  lap('health: checks 4-4b done');
   // 5. Captures typed in the last 2 hours that never became a task (the app
   //    closed before the capture finished). It resumes on their next open,
   //    but the person typed something and nothing happened.
@@ -3342,6 +3357,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     return s ? ` They wrote: "${s.slice(0, 110)}${s.length > 110 ? '...' : ''}"` : '';
   };
 
+  lap('health: checks 5-8b done');
   // 9. Quiet hours and what they told the app (checkQuietHoursFit): moved for
   //    them, about to be asked to change them, or the model unsure (then they
   //    are not asked on a guess, and Anna looks instead).
@@ -3476,6 +3492,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     console.error('[HEALTH] unanswered-alarm check failed:', e);
   }
 
+  lap('health: checks 9-10 done');
   // 11. Their phone stopped taking ADHDone's notifications: OneSignal answered
   //     "not subscribed" after their last open (push_unreachable_at: the app
   //     was uninstalled, or its notifications turned off), or the app saw its
@@ -3633,6 +3650,7 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
     }
   }
 
+  lap('health: check 11 done');
   // 12. Someone asked, inside the app, to delete their account (Settings >
   //     My Account > Delete Account; User.account_deletion_requested_at).
   //     Apple doesn't allow making people send an email for this (App
