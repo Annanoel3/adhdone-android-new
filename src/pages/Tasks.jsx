@@ -514,7 +514,8 @@ export default function Tasks() {
                   isSeasonalTheme() ? `${specialMode}-text` :
                   theme === 'dark' ? 'text-gray-400' : 'text-gray-600'
                 }`}>
-                  {activeTasks.length} active • {completedThisWeek} completed this week
+                  {/* No counts until a list is on screen: "0 active" while it downloads is as untrue as "No tasks found" was (FAST OPEN, Dec 9 2026). */}
+                  {listReady ? <>{activeTasks.length} active • {completedThisWeek} completed this week</> : <span aria-hidden="true">&nbsp;</span>}
                   <WeeklyStar slot={1} />
                 </p>
               </div>
