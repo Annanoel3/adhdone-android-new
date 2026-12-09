@@ -4,7 +4,7 @@
 // or: node --experimental-strip-types docs/smart-reminders/signupRead.test.ts
 import {
   readSignupSteps, sortDevice, robotWhy, idClockMs, cameBack, stepsWithGaps, utcMs,
-  CLOCK_AHEAD_MS, FAST_TAPS, FAST_TAPS_MS, BATCH_OTHERS, BATCH_MS,
+  CLOCK_AHEAD_MS, FAST_TAPS, FAST_TAPS_MS, TWO_BUTTONS_MS, REOPEN_MIN_MS, REOPEN_MAX_MS, BATCH_OTHERS, BATCH_MS,
 } from '../../base44/shared/signupRead.ts';
 
 let fails = 0;
@@ -35,6 +35,9 @@ const link = (id: string) => ({ props: { anon: id } });
 eq('a clock 2 hours ahead is a test device', CLOCK_AHEAD_MS, 2 * HOUR);
 eq('3 taps', FAST_TAPS, 3);
 eq('inside 5 seconds', FAST_TAPS_MS, 5 * SEC);
+eq('two different buttons inside 2 seconds', TWO_BUTTONS_MS, 2 * SEC);
+eq('opened again from 30 seconds', REOPEN_MIN_MS, 30 * SEC);
+eq('to 50 seconds after', REOPEN_MAX_MS, 50 * SEC);
 eq('3 other new devices', BATCH_OTHERS, 3);
 eq('within 5 minutes', BATCH_MS, 5 * MIN);
 
@@ -59,6 +62,20 @@ eq('steps read with the time between them', stepsWithGaps(personRows), 'register
 const fast = idAt(T + 3 * HOUR);
 const fastRows = dev(fast, T + 3 * HOUR, [[0, 'register_shown'], [40, 'register_shown'], [41, 'facebook_tapped'], [53, 'register_shown'], [67, 'facebook_tapped'], [68, 'facebook_tapped'], [69.4, 'google_tapped']]);
 eq('three taps in 2.4 seconds: a robot', robotWhy(fast, fastRows, [T + 3 * HOUR]), 'taps faster than a person');
+// Facebook then Google a second apart: the first tap had already left the page.
+const two = idAt(T + 4 * HOUR);
+eq('two different buttons a second apart: a robot', robotWhy(two, dev(two, T + 4 * HOUR, [[0, 'facebook_tapped'], [3, 'register_shown'], [18, 'facebook_tapped'], [19, 'google_tapped']]), []), 'taps faster than a person');
+const twice = idAt(T + 4 * HOUR + MIN);
+eq('the same button twice in a second is a double tap, not a robot', robotWhy(twice, dev(twice, T + 4 * HOUR + MIN, [[0, 'register_shown'], [5, 'google_tapped'], [6, 'google_tapped']]), []), '');
+const slow = idAt(T + 4 * HOUR + 2 * MIN);
+eq('Google, then Facebook 4 seconds later: a person changing their mind', robotWhy(slow, dev(slow, T + 4 * HOUR + 2 * MIN, [[0, 'register_shown'], [3, 'google_tapped'], [7, 'facebook_tapped']]), []), '');
+// The sign-up page opened twice about 40 seconds apart, as the test devices did.
+const re = idAt(T + 5 * HOUR);
+eq('opened again 39 seconds later: a robot', robotWhy(re, dev(re, T + 5 * HOUR, [[0, 'register_shown'], [39, 'register_shown']]), []), 'opened twice about 40 seconds apart');
+eq('and 42 seconds later with a tap after', robotWhy(re, dev(re, T + 5 * HOUR, [[0, 'register_shown'], [42, 'register_shown'], [43, 'facebook_tapped']]), []), 'opened twice about 40 seconds apart');
+eq('opened again 72 seconds later: could be anyone', robotWhy(re, dev(re, T + 5 * HOUR, [[0, 'register_shown'], [72, 'register_shown']]), []), '');
+eq('opened again 20 seconds later: could be anyone', robotWhy(re, dev(re, T + 5 * HOUR, [[0, 'register_shown'], [20, 'register_shown']]), []), '');
+eq('a tap in between is someone coming back from Google', robotWhy(re, dev(re, T + 5 * HOUR, [[0, 'register_shown'], [3, 'google_tapped'], [40, 'register_shown']]), []), '');
 // 3. A test device with its clock 3 weeks ahead, one look.
 const ahead = idAt(T + 6 * HOUR + 21 * DAY);
 const aheadRows = dev(ahead, T + 6 * HOUR, [[0, 'register_shown']]);
@@ -74,7 +91,7 @@ eq('an id older than its first row is a phone that came back', robotWhy(old, dev
 // 4. A batch: five brand-new devices inside two minutes, each only looking.
 const B = T + 12 * HOUR;
 const batchIds = [0, 9, 31, 46, 110].map((s) => ({ id: idAt(B + s * SEC), ms: B + s * SEC }));
-const batchRows = batchIds.flatMap((b) => dev(b.id, b.ms, [[0, 'register_shown'], [39, 'register_shown']]));
+const batchRows = batchIds.flatMap((b) => dev(b.id, b.ms, [[0, 'register_shown'], [70, 'register_shown']]));
 const batchSeen = batchIds.map((b) => b.ms);
 eq('one of five new devices in two minutes: a robot', robotWhy(batchIds[2].id, batchRows.filter((r) => r.session_id === batchIds[2].id), batchSeen), 'arrived in a batch of new devices');
 eq('three new devices together is not a batch', robotWhy(batchIds[0].id, batchRows.filter((r) => r.session_id === batchIds[0].id), batchSeen.slice(0, 3)), '');
@@ -145,6 +162,10 @@ eq('its steps, oldest first even when the rows arrive newest first', fb?.steps, 
 eq('the looker came back 5 hours later', read.devices.find((d: any) => d.steps.includes('+5h'))?.steps, 'register_shown · register_shown +5h');
 eq('no id is ever in what comes back', JSON.stringify(read).includes(person) || JSON.stringify(read).includes(viaFacebook), false);
 eq('how it was sorted is said in words', read.how_sorted.length, 5);
+// One more robot in the same read: opened twice 40 seconds apart.
+const read2 = readSignupSteps([...steps, ...dev(re, T + 5 * HOUR, [[0, 'register_shown'], [40, 'register_shown']])], [link(typer), link(viaFacebook)]);
+eq('it is counted with the robots', [read2.robots.seen, read2.robots.why['opened twice about 40 seconds apart']], [8, 1]);
+eq('and not with the new phones', read2.new_phones.seen, 5);
 eq('nothing in, nothing out', readSignupSteps([], []).devices_seen, 0);
 eq('junk in, nothing out', readSignupSteps(null as any, undefined as any).new_phones.seen, 0);
 

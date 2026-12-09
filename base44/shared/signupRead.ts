@@ -16,9 +16,12 @@
 //   robot             says so itself (logSignupStep keeps a yes/no from how
 //                     the caller names itself), or its clock was hours ahead
 //                     of the real time, or it tapped the sign-in buttons
-//                     faster than a person can, or it arrived in a batch of
-//                     brand-new devices. One that typed something, or ended
-//                     up signed in, is never sorted as a robot.
+//                     faster than a person can, or it opened the sign-up
+//                     page twice about 40 seconds apart before touching
+//                     anything (what the test devices of the first week
+//                     did), or it arrived in a batch of brand-new devices.
+//                     One that typed something, or ended up signed in, is
+//                     never sorted as a robot.
 //   signed_out_phone  the app, on a phone that had an account before and was
 //                     shown log-in: someone who got signed out
 //   website           a browser on adhdone.space, not the app
@@ -35,6 +38,14 @@ export const CLOCK_AHEAD_MS = 2 * 60 * 60 * 1000;
 // page, so a person can't.
 export const FAST_TAPS = 3;
 export const FAST_TAPS_MS = 5000;
+// Two different sign-in buttons inside this long: the first tap already left
+// the page.
+export const TWO_BUTTONS_MS = 2000;
+// The sign-up page opened, then opened again this long after with nothing in
+// between. The test devices of Dec 3 to 9 2026 did it at 36 to 43 seconds;
+// neither person who made an account did, nor anyone who looked and left.
+export const REOPEN_MIN_MS = 30 * 1000;
+export const REOPEN_MAX_MS = 50 * 1000;
 // First seen within this long of this many other brand-new devices.
 export const BATCH_OTHERS = 3;
 export const BATCH_MS = 5 * 60 * 1000;
@@ -104,9 +115,17 @@ export function robotWhy(id: string, rows: any[], allFirstSeen: number[]): strin
     return ahead >= 86400000 ? `clock ${Math.round(ahead / 86400000)} days ahead` : `clock ${Math.round(ahead / 3600000)} hours ahead`;
   }
   if (rows.some((r) => TYPED.has(stepOf(r)))) return '';
-  const tapAts = rows.filter((r) => BUTTON[stepOf(r)]).map((r) => utcMs(r.created_date)).filter(Number.isFinite);
+  const taps = rows.filter((r) => BUTTON[stepOf(r)] && Number.isFinite(utcMs(r.created_date)));
+  const tapAts = taps.map((r) => utcMs(r.created_date));
   for (let i = 0; i + FAST_TAPS - 1 < tapAts.length; i++) {
     if (tapAts[i + FAST_TAPS - 1] - tapAts[i] <= FAST_TAPS_MS) return 'taps faster than a person';
+  }
+  for (let i = 1; i < taps.length; i++) {
+    if (stepOf(taps[i]) !== stepOf(taps[i - 1]) && tapAts[i] - tapAts[i - 1] <= TWO_BUTTONS_MS) return 'taps faster than a person';
+  }
+  if (rows.length > 1 && stepOf(rows[0]) === 'register_shown' && stepOf(rows[1]) === 'register_shown') {
+    const again = utcMs(rows[1].created_date) - firstMs;
+    if (again >= REOPEN_MIN_MS && again <= REOPEN_MAX_MS) return 'opened twice about 40 seconds apart';
   }
   if (Number.isFinite(firstMs)) {
     const others = allFirstSeen.filter((ms) => Math.abs(ms - firstMs) <= BATCH_MS).length - 1;
@@ -137,7 +156,7 @@ export function sortDevice(id: string, rows: any[], signedIn: boolean, allFirstS
 
 export const HOW_SORTED = [
   'new_phones: the app on a phone with no account yet, on the sign-up page. These are the people to read.',
-  'robots: named itself one, or its clock was 2+ hours ahead of the real time, or 3 taps on the sign-in buttons inside 5 seconds, or first seen within 5 minutes of 3 other brand-new devices. Never one that typed something or ended up signed in.',
+  'robots: named itself one, or its clock was 2+ hours ahead of the real time, or 3 taps on the sign-in buttons inside 5 seconds, or two different sign-in buttons inside 2 seconds, or the sign-up page opened twice 30 to 50 seconds apart before anything else, or first seen within 5 minutes of 3 other brand-new devices. Never one that typed something or ended up signed in.',
   'signed_out_phones: the app on a phone that had an account before and was shown log-in.',
   'website: a browser on adhdone.space, not the app.',
   'login_page_only: rows from before steps said app or website (Dec 9 2026) that only ever saw the log-in page. The app shows a new phone sign-up, so none of these is a new install.',
