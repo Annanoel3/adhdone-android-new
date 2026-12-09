@@ -23,7 +23,8 @@
 //   { "signup": true, "days": 30 } -> the sign-up steps before anyone has an account
 //                                  (logSignupStep, Nov 29 2026), with robots, website
 //                                  visits and signed-out phones counted apart from
-//                                  new phones (shared/signupRead.ts, Dec 9 2026)
+//                                  new phones (shared/signupRead.ts, Dec 9 2026; its
+//                                  how_sorted lines say what makes a device a robot)
 //   { "ai": true }              -> what the app's AI calls added up to, day by day and
 //                                  feature by feature (AppEvent ai_usage, kept since
 //                                  Nov 6 2026), and every burst of calls close together:
