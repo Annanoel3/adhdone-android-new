@@ -33,6 +33,8 @@ import { checkCompletionEggs } from "../components/eastereggs/completionEggs";
 import { trackFire } from "@/lib/appTrack";
 import PendingTaskCards, { usePendingCaptures } from "../components/home/PendingTaskCards";
 import { isSeasonal } from "../components/utils/launchTheme";
+import { readSavedList, writeSavedList, startOpenTimer } from "@/lib/fastOpen";
+import { keepLocalChanges } from "@/lib/fastOpenRules";
 
 export default function Tasks() {
   const navigate = useNavigate();
@@ -56,6 +58,36 @@ export default function Tasks() {
   const [viewMode, setViewMode] = useState(() => localStorage.getItem('tasks_view_mode') || 'sections');
   const [showCelebration, setShowCelebration] = useState(false);
   const { sortBy } = useTaskSort();
+  // FAST OPEN (Dec 9 2026; src/lib/fastOpen.js). `listReady`: there is a list
+  // on screen, the one saved on this phone or the fresh one. `loadFailed`: the
+  // fresh one could not be fetched. Until Dec 9 2026 this page said "No tasks
+  // found" for as long as the 500-task download took.
+  const [listReady, setListReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const freshListRef = React.useRef(false);
+  // The saved copy exactly as it went on screen, until the fresh list lands:
+  // anything they do to it in between is kept (keepLocalChanges).
+  const savedShownRef = React.useRef(null);
+  const openTimerRef = React.useRef(null);
+  if (!openTimerRef.current) openTimerRef.current = startOpenTimer('tasks');
+
+  // The list saved on this phone goes up at once; the fresh one replaces it
+  // when it lands (loadTasks). Never over a fresh list or over anything
+  // already on the page.
+  useEffect(() => {
+    let gone = false;
+    readSavedList('tasks').then((saved) => {
+      if (gone || freshListRef.current || !saved) return;
+      setAllTasks((prev) => {
+        if (prev.length || freshListRef.current) return prev;
+        savedShownRef.current = saved.rows;
+        return saved.rows;
+      });
+      setListReady(true);
+      openTimerRef.current.saved(saved.rows.length, saved.at);
+    });
+    return () => { gone = true; };
+  }, []);
 
   // Sections, Days or Tags: kept on this phone and on the account, so it survives a
   // reinstall and follows the user to a new phone. Layout fills the local copy
@@ -226,8 +258,26 @@ export default function Tasks() {
     : tasks.map((t) => (localChangesRef.current.has(t.id) ? { ...t, ...localChangesRef.current.get(t.id).patch } : t)));
 
   const loadTasks = async () => {
-    const fetchedTasks = await Task.list('-created_date', 500);
-    setAllTasks(withLocalChanges(fetchedTasks));
+    let fetchedTasks;
+    try {
+      fetchedTasks = await Task.list('-created_date', 500);
+    } catch (error) {
+      // Said on the page when there is nothing to show; what is on screen
+      // (the saved list) stays. Thrown on, as before, for whoever asked.
+      setLoadFailed(true);
+      openTimerRef.current.failed();
+      throw error;
+    }
+    freshListRef.current = true;
+    const savedShown = savedShownRef.current;
+    savedShownRef.current = null;
+    setAllTasks((prev) => withLocalChanges(keepLocalChanges(fetchedTasks, prev, savedShown)));
+    setListReady(true);
+    setLoadFailed(false);
+    // Kept on the phone for the next open (as fetched, without this
+    // screen's unsaved changes).
+    writeSavedList('tasks', fetchedTasks);
+    openTimerRef.current.fresh(fetchedTasks.length);
   };
 
   // Opened with ?taskId= (e.g. tapping a task on the home-screen widget) —
@@ -698,7 +748,24 @@ export default function Tasks() {
             specialMode={specialMode}
             viewMode={viewMode}
           />
-        ) : pending.length > 0 ? null : (
+        ) : pending.length > 0 ? null : !listReady && !loadFailed ? (
+          <div className="flex flex-col items-center gap-3 py-12" role="status">
+            <div className="w-8 h-8 border-4 border-gray-300 border-t-purple-500 rounded-full animate-spin" />
+            <p className={isSeasonalTheme() ? `${specialMode}-text` : theme === 'dark' ? 'text-gray-300' : 'text-gray-600'}>Loading your tasks…</p>
+          </div>
+        ) : loadFailed && allTasks.length === 0 ? (
+          <div className="text-center py-12">
+            <p className={`font-semibold ${isSeasonalTheme() ? `${specialMode}-text` : theme === 'dark' ? 'text-gray-200' : 'text-gray-900'}`}>
+              Couldn't load your tasks just now.
+            </p>
+            <p className={`mt-1 text-sm ${isSeasonalTheme() ? `${specialMode}-text` : theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+              They're all still saved. Check your connection and try again.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => loadTasks().catch(() => {})} className="mt-4">
+              Try again
+            </Button>
+          </div>
+        ) : (
           <div className="text-center py-12">
             <p className={`text-lg ${isSeasonalTheme() ? `${specialMode}-text` : 'text-gray-500'}`}>No tasks found</p>
           </div>

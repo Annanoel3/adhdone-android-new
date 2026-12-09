@@ -25,6 +25,8 @@ import PullToRefresh from "../components/shared/PullToRefresh";
 import { checkCompletionEggs } from "../components/eastereggs/completionEggs";
 import { usePopupTurn } from "../components/onboarding/onboardingSurface";
 import { ONBOARDING_STEPS, isStepDone } from "../components/onboarding/onboardingGate";
+import { readSavedList, writeSavedList, startOpenTimer } from "@/lib/fastOpen";
+import { keepLocalChanges } from "@/lib/fastOpenRules";
 
 export default function Home() {
   const [tasks, setTasks] = useState([]);
@@ -38,6 +40,31 @@ export default function Home() {
   // and the unread snooze/dismiss counts with them) for the second it took the
   // real list to load, then booked them again from scratch.
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  // FAST OPEN (Dec 9 2026; src/lib/fastOpen.js): the list saved on this phone
+  // goes on screen at once and the fresh one replaces it when it lands. A
+  // saved copy is only something to look at: `tasksLoaded` stays false until
+  // the fresh list is in, so the phone's alarms and the widget (Today's
+  // Focus), the day review and the momentum cheer never run on one.
+  const freshTasksRef = useRef(false);
+  // The saved copy exactly as it went on screen, until the fresh list lands:
+  // a task they check off, rename or delete in between stays that way
+  // (keepLocalChanges).
+  const savedShownRef = useRef(null);
+  const openTimerRef = useRef(null);
+  if (!openTimerRef.current) openTimerRef.current = startOpenTimer('home');
+  useEffect(() => {
+    let gone = false;
+    readSavedList('home').then((saved) => {
+      if (gone || freshTasksRef.current || !saved) return;
+      setTasks((prev) => {
+        if (prev.length || freshTasksRef.current) return prev;
+        savedShownRef.current = saved.rows;
+        return saved.rows;
+      });
+      openTimerRef.current.saved(saved.rows.length, saved.at);
+    });
+    return () => { gone = true; };
+  }, []);
   const [user, setUser] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('adhd_theme') || 'minimalist');
   const [showEndOfDayReview, setShowEndOfDayReview] = useState(false);
@@ -153,9 +180,15 @@ export default function Home() {
       const seen = new Set(activeTasks.map(t => t.id));
       const allTasks = [...activeTasks, ...(recentlyDone || []).filter(t => !seen.has(t.id))];
       if (seq !== loadSeq.current) return;
-      setTasks(allTasks);
+      freshTasksRef.current = true;
+      const savedShown = savedShownRef.current;
+      savedShownRef.current = null;
+      setTasks((prev) => keepLocalChanges(allTasks, prev, savedShown));
       setTasksLoaded(true);
       setTasksLoadFailed(false);
+      // Kept on the phone for the next open (FAST OPEN).
+      writeSavedList('home', allTasks);
+      openTimerRef.current.fresh(allTasks.length);
       // Roll over passed birthdays to next year and ensure reminders exist
       const birthdayTasks = allTasks.filter(t => t.birthday_person && t.status === "active" && t.next_reminder);
       if (birthdayTasks.length > 0) {
@@ -164,6 +197,7 @@ export default function Home() {
     } catch (error) {
       console.error('Error loading tasks:', error);
       if (seq === loadSeq.current) setTasksLoadFailed(true);
+      openTimerRef.current.failed();
     }
   };
 
@@ -404,7 +438,7 @@ export default function Home() {
       <PullToRefresh onRefresh={loadTasks}>
       <div className="max-w-7xl mx-auto">
         <MomentumCelebration 
-          completedCount={todayCompleted.length}
+          completedCount={tasksLoaded ? todayCompleted.length : 0}
           remainingCount={activeTasks.length}
           theme={theme}
         />

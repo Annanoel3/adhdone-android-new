@@ -86,6 +86,7 @@ import { applyOnboardingReplay } from "./components/onboarding/onboardingReplay"
 import { hydrateOnboardingFlags, clearOnboardingFlags, persistOnboardingFlag } from "./components/onboarding/onboardingSync";
 import { ONBOARDING_STEPS, ONBOARDING_STEP_EVENT, isStepDone, markStepDone } from "./components/onboarding/onboardingGate";
 import { trackFire } from "@/lib/appTrack";
+import { clearSavedLists } from "@/lib/fastOpen";
 import { seedTaskSortFromProfile } from "@/hooks/useTaskSort";
 import useNewBadges from "@/hooks/useNewBadges";
 import HomeSecretLink from "./components/home/HomeSecretLink";
@@ -653,6 +654,8 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
 
   const handleLogout = async () => {
     try {
+      // The lists saved on this phone for a fast open go with the sign-out.
+      await clearSavedLists();
       await base44.auth.logout();
       window.location.reload();
     } catch (error) {

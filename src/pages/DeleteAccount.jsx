@@ -7,6 +7,7 @@ import { createPageUrl } from "@/utils";
 import { base44 } from "@/api/base44Client";
 import DeletionRequestButton from "@/components/shared/DeletionRequestButton";
 import { isIPhoneApp } from "@/lib/phonePlatform";
+import { clearSavedLists } from "@/lib/fastOpen";
 
 export default function DeleteAccount() {
   const navigate = useNavigate();
@@ -63,7 +64,9 @@ export default function DeleteAccount() {
       setConfirming(false);
       try { localStorage.setItem(DELETED_KEY, me?.email || ''); } catch (e) { /* shown without the address */ }
       setDeletedEmail(me?.email || ' ');
-      // Signed out, then back here to the "Account deleted" view.
+      // Signed out, then back here to the "Account deleted" view. The lists
+      // saved on this phone for a fast open go too.
+      clearSavedLists();
       try {
         base44.auth.logout(`${window.location.origin}/DeleteAccount?deleted=1`);
       } catch (e) { /* the view above is already up; Done signs them out of the page */ }

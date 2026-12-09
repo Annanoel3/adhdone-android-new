@@ -31,11 +31,24 @@ export function streakFromTasks(tasks, now = new Date()) {
   return streak;
 }
 
+// The only four things streakFromTasks looks at. FAST OPEN (Dec 9 2026;
+// src/lib/fastOpen.js): this used to download up to 1,000 finished tasks IN
+// FULL (about 2 MB for someone with 600 of them) to count days, twice on
+// every check-off (Home's achievements and the day's summary) and again for
+// the day review and the daily tip.
+const STREAK_FIELDS = ["status", "completed_at", "parent_task_id", "birthday_person"];
+
 // Reads the person's finished tasks (newest first) and counts. Never throws:
 // a failed read is a streak of 0, never a made-up number.
 export async function currentStreak() {
   try {
-    const done = await base44.entities.Task.filter({ status: "completed" }, "-completed_at", 1000);
+    let done;
+    try {
+      done = await base44.entities.Task.filter({ status: "completed" }, "-completed_at", 1000, 0, STREAK_FIELDS);
+    } catch (e) {
+      // Asking for four fields was refused: the whole tasks, as before.
+      done = await base44.entities.Task.filter({ status: "completed" }, "-completed_at", 1000);
+    }
     return streakFromTasks(done);
   } catch (e) {
     console.warn("[streak] could not read finished tasks:", e);

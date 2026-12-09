@@ -42,7 +42,13 @@ export default function WidgetTaskSync({ user }) {
   const recorderPresent = usePluginPresent('RecorderBridge');
   useEffect(() => {
     if (!window.Capacitor?.Plugins?.WidgetBridge) return;
-    base44.entities.Task.list('-updated_date', 500)
+    // Every active task, a page at a time, the same list the alarms get
+    // below. The widget only ever shows active tasks (todaysWidgetTasks,
+    // upcomingWidgetTasks). Until Dec 9 2026 (FAST OPEN, src/lib/fastOpen.js)
+    // this downloaded the 500 most recently edited tasks in full on every
+    // open, finished ones included: far more than the widget uses, and once
+    // finished tasks filled those 500, older active ones dropped off it.
+    listActiveTasks()
       .then(pushWidgetTasks)
       .catch(() => {});
   }, []);

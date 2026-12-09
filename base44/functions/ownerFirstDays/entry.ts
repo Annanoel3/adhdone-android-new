@@ -25,6 +25,10 @@
 //                                  visits and signed-out phones counted apart from
 //                                  new phones (shared/signupRead.ts, Dec 9 2026; its
 //                                  how_sorted lines say what makes a device a robot)
+//   { "speed": true, "days": 14 } -> how long the app took to open, from the record
+//                                  (open_timing events, FAST OPEN, Dec 9 2026): per day
+//                                  and page, and hour by hour for the last two days.
+//                                  Add "email" to read one account's phone only.
 //   { "ai": true }              -> what the app's AI calls added up to, day by day and
 //                                  feature by feature (AppEvent ai_usage, kept since
 //                                  Nov 6 2026), and every burst of calls close together:
@@ -41,6 +45,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { platformRequest } from '../../shared/sdkRetry.ts';
 import { listAll, filterAll } from '../../shared/listAll.ts';
 import { readSignupSteps } from '../../shared/signupRead.ts';
+import { readOpenSpeed } from '../../shared/openSpeed.ts';
 
 const NOT_REAL = new Set([
   'annanoelwenballew@gmail.com', 'annanoelbusinessemail@gmail.com', 's2kap2chick@gmail.com',
@@ -106,6 +111,19 @@ Deno.serve(async (req) => {
       const steps = await filterAll(svc.AppEvent, { event: 'signup_step', created_date: { $gte: fromIso } });
       const links = await filterAll(svc.AppEvent, { event: 'signup_linked', created_date: { $gte: fromIso } });
       return Response.json({ success: true, days, ...readSignupSteps(steps, links) });
+    }
+
+    // { "speed": true, "days"?: 14, "email"?: "..." }: HOW LONG THE APP TOOK TO
+    // OPEN (FAST OPEN, Dec 9 2026; shared/openSpeed.ts). Every account counts
+    // here, Anna's own phone included: this is about the app, not about who
+    // stayed. Numbers only come back, never an address.
+    if (body?.speed === true) {
+      const days = Math.min(60, Math.max(1, Number(body?.days) || 14));
+      const fromIso = new Date(nowMs - days * 86400000).toISOString();
+      const q: any = { event: 'open_timing', created_date: { $gte: fromIso } };
+      if (oneEmail) q.user_email = oneEmail;
+      const rows = await filterAll(svc.AppEvent, q);
+      return Response.json({ success: true, days, ...(oneEmail ? { one_account: true } : {}), ...readOpenSpeed(rows, nowMs) });
     }
 
     if (body?.ai === true) {

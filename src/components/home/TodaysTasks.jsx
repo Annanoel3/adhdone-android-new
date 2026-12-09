@@ -132,7 +132,9 @@ export default function TodaysTasks({ tasks, theme, onTaskAction, onViewDetails,
     
     awardPoints(points + bonusPoints).catch(() => {});
     
-    base44.entities.Task.list('-updated_date', 500).then(allTasks => {
+    // Only each task's status is asked for: this is a count (FAST OPEN, Dec 9
+    // 2026; it used to download the 500 tasks in full after every check-off).
+    base44.entities.Task.list('-updated_date', 500, 0, ['status']).then(allTasks => {
       const completedTasks = allTasks.filter(t => t.status === 'completed');
       readStreak().then(currentStreak => {
         checkAndAwardAchievements({

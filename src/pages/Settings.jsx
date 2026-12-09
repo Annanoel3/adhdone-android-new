@@ -34,6 +34,7 @@ import { Textarea } from '@/components/ui/textarea';
 import VersionTap from '@/components/settings/VersionTap';
 import showSaved from '@/components/utils/showSaved';
 import { toast } from '@/components/ui/use-toast';
+import { clearSavedLists } from '@/lib/fastOpen';
 
 
 // The two things the welcome chat asks for — a name and a sentence about the
@@ -373,6 +374,8 @@ export default function Settings() {
 
   const handleLogout = async () => {
     try {
+      // The lists saved on this phone for a fast open go with the sign-out.
+      await clearSavedLists();
       await base44.auth.logout();
       window.location.reload();
     } catch (error) {
