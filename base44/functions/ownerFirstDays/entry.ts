@@ -21,7 +21,9 @@
 //                                  it's in decline... there are things that are not
 //                                  working for people and we don't pay enough attention").
 //   { "signup": true, "days": 30 } -> the sign-up steps before anyone has an account
-//                                  (logSignupStep, Nov 29 2026): per phone and per step
+//                                  (logSignupStep, Nov 29 2026), with robots, website
+//                                  visits and signed-out phones counted apart from
+//                                  new phones (shared/signupRead.ts, Dec 9 2026)
 //   { "ai": true }              -> what the app's AI calls added up to, day by day and
 //                                  feature by feature (AppEvent ai_usage, kept since
 //                                  Nov 6 2026), and every burst of calls close together:
@@ -37,6 +39,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { platformRequest } from '../../shared/sdkRetry.ts';
 import { listAll, filterAll } from '../../shared/listAll.ts';
+import { readSignupSteps } from '../../shared/signupRead.ts';
 
 const NOT_REAL = new Set([
   'annanoelwenballew@gmail.com', 'annanoelbusinessemail@gmail.com', 's2kap2chick@gmail.com',
@@ -90,50 +93,18 @@ Deno.serve(async (req) => {
     const oneEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
     // { "signup": true, "days"?: 30 }: the SIGN-UP STEPS (logSignupStep, Nov 29
-    // 2026), before anyone has an account. Per phone (its random id): every step
-    // it reached, in order, and whether it then signed in (signup_linked). Then
-    // how many phones reached each step, how many of those got an account, and
-    // the error words seen. Never an email: the steps carry none.
+    // 2026), before anyone has an account. Every device (its random id) is
+    // sorted first: a robot, a browser on the website, a phone that had an
+    // account and was shown log-in, or a new phone on the sign-up page. The
+    // counts that answer "where do new people stop" are the new phones only
+    // (shared/signupRead.ts, Dec 9 2026: the first week read "133 phones, 2
+    // accounts" and about 6 of the 133 were people). Never an email or an id.
     if (body?.signup === true) {
       const days = Math.min(90, Math.max(1, Number(body?.days) || 30));
       const fromIso = new Date(nowMs - days * 86400000).toISOString();
       const steps = await filterAll(svc.AppEvent, { event: 'signup_step', created_date: { $gte: fromIso } });
       const links = await filterAll(svc.AppEvent, { event: 'signup_linked', created_date: { $gte: fromIso } });
-      const linked = new Set(links.map((l: any) => String(l?.props?.anon || '')).filter(Boolean));
-      const byPhone: Record<string, any[]> = {};
-      for (const s of steps) {
-        const id = String(s.session_id || '');
-        // 'test-' ids are the owner's own checks of logSignupStep, not phones.
-        if (!id || id.startsWith('test-')) continue;
-        (byPhone[id] ||= []).push(s);
-      }
-      const reached: Record<string, { phones: number; got_account: number }> = {};
-      const errors: Record<string, number> = {};
-      const phones = Object.entries(byPhone).map(([id, rows]) => {
-        rows.sort((a: any, b: any) => String(a.created_date).localeCompare(String(b.created_date)));
-        const seen = [...new Set(rows.map((r: any) => String(r?.props?.step || '')))];
-        for (const st of seen) {
-          reached[st] ||= { phones: 0, got_account: 0 };
-          reached[st].phones++;
-          if (linked.has(id)) reached[st].got_account++;
-        }
-        for (const r of rows) if (r?.props?.detail) errors[`${r.props.step}: ${r.props.detail}`] = (errors[`${r.props.step}: ${r.props.detail}`] || 0) + 1;
-        return {
-          first: String(rows[0]?.created_date || '').slice(0, 16),
-          last: String(rows[rows.length - 1]?.created_date || '').slice(0, 16),
-          steps: rows.map((r: any) => String(r?.props?.step || '')).join('>'),
-          got_account: linked.has(id),
-        };
-      }).sort((a, b) => b.first.localeCompare(a.first));
-      return Response.json({
-        success: true,
-        days,
-        phones_seen: phones.length,
-        phones_that_got_an_account: phones.filter((p) => p.got_account).length,
-        reached,
-        errors,
-        phones,
-      });
+      return Response.json({ success: true, days, ...readSignupSteps(steps, links) });
     }
 
     if (body?.ai === true) {
