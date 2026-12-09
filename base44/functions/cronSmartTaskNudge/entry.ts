@@ -96,6 +96,7 @@ import { lean } from '../../shared/aiCost.ts';
 import { setAiPerson, setAiTest, aiServe } from '../../shared/aiPerson.ts';
 import { testGate } from '../../shared/testBudget.ts';
 import { awayCeiling as awayCeilingOf, awayDays, smartSentOn } from '../../shared/awayCeiling.ts';
+import { alarmStillUp } from '../../shared/liveAlarm.ts';
 import { remindedState, judgeRun, firstRun, readRun, leftAlone, editPrint, dailyCap, questionRings, REMINDED_CAP_AFTER } from '../../shared/remindedDays.ts';
 import { leftOut as leftOutOfRightThen, ownTimeNear, chainAt, silentRings, heldUntil, rightThenAnswer, judgeDue, RIGHT_THEN_KIND, RIGHT_THEN_WINDOW_MS, RIGHT_THEN_JUDGE_AHEAD_MS, RIGHT_THEN_STEPS_MIN } from '../../shared/rightThen.ts';
 import { judgeRightThen, bookRing, dropRings, ringWords } from '../../shared/rightThenJudge.ts';
@@ -621,6 +622,15 @@ Deno.serve(aiServe(async (req) => {
       if (!email || !Number.isFinite(ms) || ms > nowMs + 60 * 60 * 1000) return;
       if (!(lastSignByUser[email] >= ms)) lastSignByUser[email] = ms;
     };
+    // The last thing each person's PHONE reported about any alarm, a ring-out
+    // included. A ring-out is no sign of the person (above), but it does say
+    // the phone is on and reporting, which is what ONE LIVE ALARM PER TASK
+    // needs to know (below, shared/liveAlarm.ts).
+    const phoneHeardByUser: Record<string, number> = {};
+    const noteHeard = (email: string | undefined, ms: number) => {
+      if (!email || !Number.isFinite(ms) || ms > nowMs + 60 * 60 * 1000) return;
+      if (!(phoneHeardByUser[email] >= ms)) phoneHeardByUser[email] = ms;
+    };
     for (const task of allTasks) {
       const owner = task?.created_by;
       if (task?.status === 'completed') {
@@ -629,6 +639,7 @@ Deno.serve(aiServe(async (req) => {
       }
       const choice = task?.last_alarm_choice;
       if (choice && choice.choice !== 'ignored') noteSign(owner, utcMs(choice.at));
+      if (choice) noteHeard(owner, utcMs(choice.at));
       if (task?.capture_id) noteSign(owner, utcMs(task.created_date));
     }
     try {
@@ -2061,14 +2072,28 @@ Deno.serve(aiServe(async (req) => {
           // phone: it no longer holds this one (Oct 11 2026: a Later on the
           // 3:19 PM PetSmart alarm held every PetSmart nudge after it).
           const choiceAt = utcMs(nudgedTask?.last_alarm_choice?.at);
-          const liveAlarm = sentLog.some((l: any) => {
-            if (!l?.rang || l.task_id !== entry.task_id) return false;
-            const at = utcMs(l.at);
-            return Number.isFinite(at) && at > nowMs - DAY_MS && (!Number.isFinite(seenAt) || at > seenAt) &&
-              !(Number.isFinite(choiceAt) && choiceAt >= at);
+          // So does anything heard from them or their phone since (Dec 8
+          // 2026, shared/liveAlarm.ts): an answer or a ring-out the phone
+          // reported about ANY task, a task finished, something added from
+          // outside the app. A phone that is reporting would have reported
+          // this alarm too if it were still up. Until then an alarm whose own
+          // report never came held its task for 24 hours: Anna's heart pill
+          // alarm of Dec 7, 10:59 PM went unanswered, and on Dec 8 it held
+          // the heart pill reminders the planner picked all day while she
+          // answered six vitamins alarms ("Is adhdone focusing a lot on my
+          // vitamins recently and not on other stuff?"). A phone nobody has
+          // heard from still holds.
+          const liveAlarm = alarmStillUp({
+            rangAts: sentLog
+              .filter((l: any) => l?.rang && l.task_id === entry.task_id)
+              .map((l: any) => utcMs(l.at)),
+            nowMs,
+            seenAt,
+            choiceAt,
+            heardAts: [lastSignByUser[email], phoneHeardByUser[email]],
           });
           if (liveAlarm) {
-            console.log(`[SMART NUDGE] Held "${entry.title}" for ${email}: an alarm about this task is still on their phone (no app open since it rang)`);
+            console.log(`[SMART NUDGE] Held "${entry.title}" for ${email}: an alarm about this task is still on their phone (nothing from them or their phone since it rang)`);
             continue;
           }
         }
