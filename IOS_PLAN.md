@@ -137,6 +137,13 @@ Developer's Advertising or Marketing and be marked as used for tracking (Anna's 
 "Continue with Facebook" has not been tried on a real iPhone (TestFlight build 9); if it fails there, hide it on the iPhone in
 SocialSignInButtons.jsx until it works.
 
+Rejected Dec 1 2026, 8:43 AM CST: build 9 of 1.3.20. The reason App Store Connect shows on the item is "5.6.0 Developer
+Code of Conduct", and the submission reads "Unresolved Issues". Anna answered in the App Review messages on Dec 9 2026,
+9:08 AM CST (nothing in the app is hidden from review; the rejection came seconds after review began and the review account was
+not used; she lists everything that differs between users). Looked at Dec 9 2026, 12:53 PM CST: no answer from Apple yet, the version
+still reads "Rejected". Nothing to rebuild for this; it waits on Apple's reply. App Privacy > Product Interaction still says
+Analytics only (looked the same day), so the open item above is still open and still Anna's answer to make.
+
 - App Store privacy answers: filled in by Anna Nov 3 2026 (Identifiers used for
   tracking = Yes; everything collected is linked to the user).
 - Tracking prompt in the build: done (above).
