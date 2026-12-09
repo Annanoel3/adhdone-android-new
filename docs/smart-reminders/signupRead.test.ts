@@ -162,6 +162,27 @@ eq('its steps, oldest first even when the rows arrive newest first', fb?.steps, 
 eq('the looker came back 5 hours later', read.devices.find((d: any) => d.steps.includes('+5h'))?.steps, 'register_shown · register_shown +5h');
 eq('no id is ever in what comes back', JSON.stringify(read).includes(person) || JSON.stringify(read).includes(viaFacebook), false);
 eq('how it was sorted is said in words', read.how_sorted.length, 5);
+eq('before try first existed nobody saw its cards', [read.new_phones.saw_try_first, read.new_phones.reached_sign_up], [0, 5]);
+
+// TRY FIRST (Dec 9 2026): the three cards a new phone sees before sign-up.
+const tf1 = idAt(T + 20 * DAY);
+const tf1Rows = dev(tf1, T + 20 * DAY, [[0, 'try_shown'], [14, 'try_task'], [19, 'try_when'], [31, 'try_more'], [40, 'try_done'], [41, 'register_shown'], [44, 'google_tapped']], '/start', { plat: 'android' });
+const tf2 = idAt(T + 21 * DAY);
+const tf2Rows = dev(tf2, T + 21 * DAY, [[0, 'try_shown']], '/start', { plat: 'android' });
+const tf3 = idAt(T + 22 * DAY);
+const tf3Rows = dev(tf3, T + 22 * DAY, [[0, 'try_shown'], [6, 'try_skipped'], [7, 'register_shown']], '/start', { plat: 'android' });
+const tfRobot = idAt(T + 23 * DAY);
+const tfRobotRows = dev(tfRobot, T + 23 * DAY, [[0, 'try_shown'], [40, 'try_shown']], '/start', { plat: 'android' });
+eq('the try-first cards on the app: a new phone', sortDevice(tf2, tf2Rows, false, []).kind, 'new_phone');
+eq('the cards opened twice 40 seconds apart: the test devices again', robotWhy(tfRobot, tfRobotRows, []), 'opened twice about 40 seconds apart');
+const read3 = readSignupSteps([...tf1Rows, ...tf2Rows, ...tf3Rows, ...tfRobotRows], [link(tf1)]);
+eq('three new phones and a robot', [read3.new_phones.seen, read3.robots.seen], [3, 1]);
+eq('all three saw the cards', read3.new_phones.saw_try_first, 3);
+eq('one typed a first task, picked when, added more and finished', [read3.new_phones.typed_a_first_task, read3.new_phones.picked_when, read3.new_phones.added_more, read3.new_phones.finished_try_first], [1, 1, 1, 1]);
+eq('one skipped', read3.new_phones.skipped_try_first, 1);
+eq('two reached the sign-up screen', read3.new_phones.reached_sign_up, 2);
+eq('one only looked at the first card; a skip that reached sign-up and left is a look too', read3.new_phones.only_looked, 2);
+eq('the one who typed made an account', [read3.new_phones.made_account, read3.new_phones.by_step.try_task], [1, { devices: 1, made_account: 1 }]);
 // One more robot in the same read: opened twice 40 seconds apart.
 const read2 = readSignupSteps([...steps, ...dev(re, T + 5 * HOUR, [[0, 'register_shown'], [40, 'register_shown']])], [link(typer), link(viaFacebook)]);
 eq('it is counted with the robots', [read2.robots.seen, read2.robots.why['opened twice about 40 seconds apart']], [8, 1]);

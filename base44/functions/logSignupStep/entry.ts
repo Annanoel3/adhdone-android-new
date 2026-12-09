@@ -48,6 +48,10 @@ const STEPS = new Set([
   'code_shown', 'code_submitted', 'code_error', 'code_resent', 'code_verified',
   'login_submitted', 'login_error', 'login_done',
   'to_login', 'to_register',
+  // TRY FIRST (Dec 9 2026): the three cards a new phone sees before sign-up
+  // (src/components/auth/TryFirst.jsx). The card was shown, a first task was
+  // typed, a time was picked, one more was added, Done, Skip, "Log in".
+  'try_shown', 'try_task', 'try_when', 'try_more', 'try_done', 'try_skipped', 'try_to_login',
 ]);
 
 Deno.serve(async (req) => {

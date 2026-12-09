@@ -27,7 +27,8 @@
 //   website           a browser on adhdone.space, not the app
 //   login_page_only   rows from before steps said app or website (Dec 9
 //                     2026): only ever the log-in page. Not a new install.
-//   new_phone         everything else: a new phone on the sign-up page
+//   new_phone         everything else: a new phone on the try-first cards
+//                     (from Dec 9 2026) or the sign-up page
 //
 // Pure: rows in, counts out. Tests: docs/smart-reminders/signupRead.test.ts
 
@@ -56,6 +57,9 @@ const TYPED = new Set([
   'code_error', 'code_resent', 'code_verified', 'login_submitted', 'login_error', 'login_done',
 ]);
 const PAGE_SHOWN = new Set(['register_shown', 'login_shown']);
+// What a phone with no account is shown first: the try-first cards (TRY
+// FIRST, Dec 9 2026), or the sign-up page before that and after them.
+const NEW_PHONE_SCREEN = new Set(['register_shown', 'try_shown']);
 
 // Base44 timestamps can come back without a zone marker; they are UTC.
 export function utcMs(v: any): number {
@@ -123,7 +127,7 @@ export function robotWhy(id: string, rows: any[], allFirstSeen: number[]): strin
   for (let i = 1; i < taps.length; i++) {
     if (stepOf(taps[i]) !== stepOf(taps[i - 1]) && tapAts[i] - tapAts[i - 1] <= TWO_BUTTONS_MS) return 'taps faster than a person';
   }
-  if (rows.length > 1 && stepOf(rows[0]) === 'register_shown' && stepOf(rows[1]) === 'register_shown') {
+  if (rows.length > 1 && NEW_PHONE_SCREEN.has(stepOf(rows[0])) && stepOf(rows[1]) === stepOf(rows[0])) {
     const again = utcMs(rows[1].created_date) - firstMs;
     if (again >= REOPEN_MIN_MS && again <= REOPEN_MAX_MS) return 'opened twice about 40 seconds apart';
   }
@@ -146,7 +150,7 @@ export function sortDevice(id: string, rows: any[], signedIn: boolean, allFirstS
     const why = robotWhy(id, rows, allFirstSeen);
     if (why) return { kind: 'robot', why, plat };
   }
-  const sawSignUp = rows.some((r) => stepOf(r) === 'register_shown');
+  const sawSignUp = rows.some((r) => NEW_PHONE_SCREEN.has(stepOf(r)));
   const hadAccount = rows.some((r) => r?.props?.had === true);
   if ((plat === 'android' || plat === 'ios') && (hadAccount || !sawSignUp)) return { kind: 'signed_out_phone', why: '', plat };
   if (plat === 'web') return { kind: 'website', why: '', plat };
@@ -155,7 +159,7 @@ export function sortDevice(id: string, rows: any[], signedIn: boolean, allFirstS
 }
 
 export const HOW_SORTED = [
-  'new_phones: the app on a phone with no account yet, on the sign-up page. These are the people to read.',
+  'new_phones: the app on a phone with no account yet, on the try-first cards or the sign-up page. These are the people to read.',
   'robots: named itself one, or its clock was 2+ hours ahead of the real time, or 3 taps on the sign-in buttons inside 5 seconds, or two different sign-in buttons inside 2 seconds, or the sign-up page opened twice 30 to 50 seconds apart before anything else, or first seen within 5 minutes of 3 other brand-new devices. Never one that typed something or ended up signed in.',
   'signed_out_phones: the app on a phone that had an account before and was shown log-in.',
   'website: a browser on adhdone.space, not the app.',
@@ -181,6 +185,9 @@ export function readSignupSteps(stepRows: any[], linkRows: any[]) {
 
   const newPhones = {
     seen: 0, made_account: 0,
+    // TRY FIRST (Dec 9 2026): the three cards before sign-up.
+    saw_try_first: 0, typed_a_first_task: 0, picked_when: 0, added_more: 0, finished_try_first: 0, skipped_try_first: 0,
+    reached_sign_up: 0,
     tapped_facebook: 0, tapped_google: 0, tapped_apple: 0,
     typed_email: 0, got_the_code_screen: 0, code_accepted: 0,
     only_looked: 0, came_back_from_a_button_without_an_account: 0,
@@ -229,13 +236,20 @@ export function readSignupSteps(stepRows: any[], linkRows: any[]) {
     } else if (sorted.kind === 'new_phone') {
       newPhones.seen++;
       if (signedIn) newPhones.made_account++;
+      if (has('try_shown')) newPhones.saw_try_first++;
+      if (has('try_task')) newPhones.typed_a_first_task++;
+      if (has('try_when')) newPhones.picked_when++;
+      if (has('try_more')) newPhones.added_more++;
+      if (has('try_done')) newPhones.finished_try_first++;
+      if (has('try_skipped')) newPhones.skipped_try_first++;
+      if (has('register_shown')) newPhones.reached_sign_up++;
       if (has('facebook_tapped')) newPhones.tapped_facebook++;
       if (has('google_tapped')) newPhones.tapped_google++;
       if (has('apple_tapped')) newPhones.tapped_apple++;
       if (has('email_submitted')) newPhones.typed_email++;
       if (has('code_shown')) newPhones.got_the_code_screen++;
       if (has('code_verified')) newPhones.code_accepted++;
-      if (!steps.some((s) => BUTTON[s] || TYPED.has(s))) newPhones.only_looked++;
+      if (!steps.some((s) => BUTTON[s] || TYPED.has(s) || s === 'try_task')) newPhones.only_looked++;
       if (!signedIn && back.length) newPhones.came_back_from_a_button_without_an_account++;
       for (const st of new Set(steps)) {
         newPhones.by_step[st] ||= { devices: 0, made_account: 0 };

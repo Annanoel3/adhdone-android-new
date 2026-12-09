@@ -8,6 +8,7 @@ import BrandBackdrop from "@/components/brand/BrandBackdrop";
 import GoogleDisclosure from "@/components/brand/GoogleDisclosure";
 import DeveloperCredit from "@/components/brand/DeveloperCredit";
 import { Card } from "@/components/brand/BrandSection";
+import { readTryFirst, tryFirstStage } from "@/lib/tryFirst";
 
 const BLURBS = [
   { icon: Bell, tint: "#DCF5E4", color: "#2E8B57", title: "Smart reminders that actually work", desc: "ADHDone figures out what deserves your attention and when — so the important stuff doesn't get buried." },
@@ -24,6 +25,9 @@ const BLURBS = [
 // to Home, and someone who has signed in on this phone before (session ended,
 // signed out) goes to log-in. Nothing of the page is drawn in the app
 // (Anna, Oct 13 2026). Layout sets the marker once an account has loaded.
+// TRY FIRST (Dec 9 2026): a phone with no account goes to the three cards
+// first (/start: the first task, when, anything else) and to sign-up once it
+// has finished or skipped them (src/lib/tryFirst.js).
 const onPhone = () => typeof window !== "undefined" && !!window.Capacitor?.isNativePlatform?.();
 const signedInBefore = () => { try { return localStorage.getItem("adhdone_has_account") === "1"; } catch (_) { return false; } };
 
@@ -42,7 +46,7 @@ export default function LandingPage() {
         navigate("/Home", { replace: true });
       }
     } else {
-      navigate(signedInBefore() ? "/login" : "/register", { replace: true });
+      navigate(signedInBefore() ? "/login" : tryFirstStage(readTryFirst()) === "start" ? "/start" : "/register", { replace: true });
     }
   }, [inApp, isAuthenticated, navigate]);
 

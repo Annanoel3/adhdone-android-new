@@ -9,6 +9,8 @@ import { resumeScript } from './welcomeScript';
 import CATCH_UP_SCRIPT, { CATCH_UP_ABOUT_ONLY_SCRIPT } from './catchUpScript';
 import { aiConsentPending, AI_CONSENT_EVENT } from './AiConsentDialog';
 import { metaTutorialOnce } from '@/lib/metaEvents';
+import { enqueueCapture } from '@/lib/pendingCaptures';
+import { readTryFirst, clearTryFirst, tryFirstCaptures } from '@/lib/tryFirst';
 
 // The very first thing a new user sees — a few cards, one question each, that
 // collect a name, a first task and its time, and ask for notifications. (A
@@ -71,6 +73,22 @@ async function accountHasHistory(user) {
   return accountHasTasks(user);
 }
 
+// TRY FIRST (Dec 9 2026; src/lib/tryFirst.js): what was typed on this phone
+// before signing in. A new account's welcome cards put it on the list
+// (WelcomeChat). An account that gets no task card (it finished the welcome
+// before, or it has history and gets the "welcome back" cards) has it put on
+// the list here, the same way as typing it on Home, so nothing typed before
+// sign-in is ever dropped. Once: the phone lets go of its copy first.
+function saveTypedBeforeSignIn() {
+  const held = readTryFirst();
+  if (!held) return;
+  clearTryFirst();
+  const typed = tryFirstCaptures(held);
+  if (!typed) return;
+  enqueueCapture({ text: typed.first });
+  typed.more.forEach((text) => enqueueCapture({ text }));
+}
+
 export default function WelcomeDialog({ user }) {
   // 'welcome' = the first-run conversation, 'resume' = the same one picked
   // back up after the name, 'catchup' = the returning-user one.
@@ -89,7 +107,11 @@ export default function WelcomeDialog({ user }) {
 
   useEffect(() => {
     if (!user) return undefined;
-    if (isStepDone(ONBOARDING_STEPS.welcome)) return undefined;
+    if (isStepDone(ONBOARDING_STEPS.welcome)) {
+      // (Not before the iPhone's OpenAI permission: a task is read by the AI.)
+      if (!aiConsentPending(user)) saveTypedBeforeSignIn();
+      return undefined;
+    }
     if (aiConsentPending(user)) return undefined;
     // An about-me means they got past the chat (it asked that question until
     // Nov 4 2026, and the catch-up asks it only once the chat is done). An
@@ -98,6 +120,7 @@ export default function WelcomeDialog({ user }) {
     const pastName = !!user.preferred_name || isStepDone(ONBOARDING_STEPS.nameSkipped);
     if (user.about_me || (pastName && accountIsOld(user))) {
       markStepDone(ONBOARDING_STEPS.welcome);
+      saveTypedBeforeSignIn();
       return undefined;
     }
     let cancelled = false;
@@ -110,7 +133,7 @@ export default function WelcomeDialog({ user }) {
         // closing line, or on the about-you beat it had until Nov 4 2026):
         // nothing to pick up, so it counts as finished without reopening —
         // a chat that only says "welcome back" and "you're set" is noise.
-        if (hasTask && notifyAnswered) { finishQuietly(); return; }
+        if (hasTask && notifyAnswered) { finishQuietly(); saveTypedBeforeSignIn(); return; }
         setResumeOpts({ hasTask, notifyAnswered });
         setMode('resume');
       });
@@ -131,6 +154,7 @@ export default function WelcomeDialog({ user }) {
       // the separate catch-up dialog can never show a second copy.
       const askCatchUp = !isStepDone(ONBOARDING_STEPS.catchUp);
       markStepDone(ONBOARDING_STEPS.welcome);
+      saveTypedBeforeSignIn();
       if (!askCatchUp) {
         markStepDone(ONBOARDING_STEPS.homeTour);
         return;

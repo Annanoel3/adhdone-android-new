@@ -41,6 +41,7 @@ import GoalDetail from '@/pages/GoalDetail';
 import NotesPage from '@/pages/InstallInstructions';
 import Login from '@/pages/Login';
 import Register from '@/pages/Register';
+import TryFirst from '@/components/auth/TryFirst';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import ProtectedRoute from '@/components/ProtectedRoute';
@@ -117,6 +118,9 @@ const AuthenticatedApp = () => {
       {/* Custom auth pages — public by definition */}
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      {/* TRY FIRST (Dec 9 2026): what a new phone sees before any sign-up
+          screen. Three cards, kept on the phone (components/auth/TryFirst). */}
+      <Route path="/start" element={<TryFirst />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 

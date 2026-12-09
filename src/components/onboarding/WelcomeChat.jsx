@@ -16,6 +16,7 @@ import { ONBOARDING_STEPS, isStepDone, markStepDone } from './onboardingGate';
 import { onThisPhone } from '@/lib/phonePlatform';
 import { Check } from 'lucide-react';
 import SpeakButton, { addHeard, cleanSpokenName } from './SpeakButton';
+import { readTryFirst, clearTryFirst } from '@/lib/tryFirst';
 
 // The "this is what a reminder looks like" push: booked once per account, a
 // few minutes after the first task goes in, through the same reminder pipe
@@ -66,7 +67,7 @@ const FIRST_WIN_PLANNED_EVENT = 'adhdone:first-win-planned';
 // "Sometime today" underneath.
 const IN_30 = { label: 'In 30 minutes', phrase: 'in 30 minutes', said: '30 minutes from now' };
 const TOMORROW_AT_9 = { label: 'Tomorrow at 9', phrase: 'tomorrow at 9am', said: 'tomorrow at 9' };
-function whenOptions(now = new Date()) {
+export function whenOptions(now = new Date()) {
   const h = now.getHours();
   if (h >= 21) {
     return [IN_30, TOMORROW_AT_9, { label: 'Sometime tomorrow', phrase: 'tomorrow', said: 'tomorrow', firstWin: 'sometime_tomorrow' }];
@@ -153,12 +154,27 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
   const [name, setName] = useState(initialName || '');
   const [handle, setHandle] = useState('');
   const [about, setAbout] = useState('');
-  const [task, setTask] = useState('');
+  // TRY FIRST (Dec 9 2026; src/lib/tryFirst.js): a first task, its time and
+  // anything else, typed on this phone BEFORE there was an account. Read
+  // once, by a script that asks for a task (the first run, or one picked
+  // back up). Those three answers are already given, so their cards are not
+  // shown again: `task`, `when` and the list start out filled in, and the
+  // task goes in at the moment it always does (after the notifications
+  // question, so its reminders have a linked phone to go to; captureTask),
+  // with the rest of what they typed right behind it.
+  const seedRef = useRef(undefined);
+  if (seedRef.current === undefined) {
+    const typed = script.some((b) => b.input === 'task') ? readTryFirst() : null;
+    seedRef.current = typed && typed.task ? typed : null;
+  }
+  const seed = seedRef.current;
+  const seededBeat = (b) => !!seed && !!b && (b.input === 'task' || b.input === 'when' || b.input === 'more');
+  const [task, setTask] = useState(seed ? seed.task : '');
   // The ones added on the "Anything else on your mind?" card, in order.
-  const [moreAdded, setMoreAdded] = useState([]);
+  const [moreAdded, setMoreAdded] = useState(seed ? seed.more : []);
   // How they answered "when should it remind you?" (the spoken form), and
   // the notifications question ('allowed' / 'declined').
-  const [when, setWhen] = useState('');
+  const [when, setWhen] = useState(seed ? seed.said : '');
   const [notify, setNotify] = useState('');
   // The pinned quick-capture shortcut rides with the notifications question
   // (it IS a notification), on by default, same as the card it replaced.
@@ -258,7 +274,8 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
     const b = script[idx];
     if (!b) return;
     const isNotify = b.input === 'notify';
-    const skipped = typeof b.skip === 'function' && !!b.skip(name, handle, about, task, when, notify);
+    // (A card already answered before sign-up is stepped over the same way.)
+    const skipped = (typeof b.skip === 'function' && !!b.skip(name, handle, about, task, when, notify)) || seededBeat(b);
     const settledBefore = isNotify && notifySettledAtStart.current;
     // Still waiting on the phone (see bridgeWait): neither shown nor stepped
     // over yet. One that was answered before has nothing to wait for.
@@ -287,7 +304,7 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
     const noBridge = b.input === 'notify' && !hasNotifyBridge() && bridgeWait !== 'waiting';
     const settledBefore = b.input === 'notify' && notifySettledAtStart.current;
     const alreadyOn = b.input === 'notify' && !offerPin && phoneAllows === true && !notify;
-    return (typeof b.skip === 'function' && !!b.skip(name, handle, about, task, when, notify)) || noBridge || alreadyOn || settledBefore;
+    return (typeof b.skip === 'function' && !!b.skip(name, handle, about, task, when, notify)) || noBridge || alreadyOn || settledBefore || seededBeat(b);
   };
 
   // The about-you question is asked once per account, wherever it comes up
@@ -395,6 +412,21 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
     // Same path as typing it on Home: parsed, saved, reminders scheduled. The
     // time they tapped rides along in plain words, the way anyone would type it.
     enqueueCapture({ text: phrase ? `${value}. Remind me ${phrase}.` : value });
+    // TRY FIRST: everything else they typed before signing up goes in right
+    // behind it, each the same way as typing it on Home (as addMore does),
+    // and a "Later today" / "Sometime tomorrow" tapped back then is saved the
+    // way submitWhen saves it. Then the phone lets go of its copy: it is on
+    // their list now. Counts only in the event, never the words.
+    if (seed) {
+      seed.more.forEach((text) => enqueueCapture({ text }));
+      if (seed.firstWin) {
+        base44.auth.updateMe({
+          first_win_pick: { pick: seed.firstWin, at: new Date().toISOString(), text: String(value).slice(0, 200) },
+        }).catch(() => {});
+      }
+      trackFire('welcome_try_first', { props: { tasks: 1 + seed.more.length, picked_when: !!seed.phrase } });
+      clearTryFirst();
+    }
     if (!firstUseSeen(FIRST_WIN_KEY)) {
       markFirstUseSeen(FIRST_WIN_KEY);
       // Only planned here, not booked. On a new phone nothing is linked to
@@ -456,7 +488,7 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
 
   // The time they tapped is kept until the notifications question is answered;
   // the task goes in right after that (see submitNotify).
-  const phraseRef = useRef('');
+  const phraseRef = useRef(seed ? seed.phrase : '');
   const submitWhen = (opt) => {
     setWhen(opt ? opt.said : '');
     phraseRef.current = opt ? opt.phrase : '';
@@ -511,7 +543,7 @@ export default function WelcomeChat({ onDone, script = SCRIPT, initialName = '' 
   const parts = cardParts(line);
   const smallPrint = [...saidOnTheWay, parts.lead].filter(Boolean);
   // Dots: one per card this script can show, the one on screen wide.
-  const stops = script.map((b, i) => (isStop(b) ? i : -1)).filter((i) => i >= 0 && !(notifyStepped && script[i].input === 'notify'));
+  const stops = script.map((b, i) => (isStop(b) ? i : -1)).filter((i) => i >= 0 && !(notifyStepped && script[i].input === 'notify') && !seededBeat(script[i]));
   const stepNumber = stops.indexOf(idx) + 1;
   // The first card of a sitting doesn't put the keyboard up by itself: they
   // get to read it whole first (the dialogs don't focus anything on opening

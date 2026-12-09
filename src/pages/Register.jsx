@@ -4,13 +4,17 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { UserPlus, Mail, Lock, Loader2 } from "lucide-react";
+import { UserPlus, Mail, Lock, Loader2, Check } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/AuthLayout";
 import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
+import { readTryFirst, tryFirstList } from "@/lib/tryFirst";
+
+// How many of their own lines the "Save your list" screen shows before "and N more".
+const LIST_SHOWN = 6;
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -20,6 +24,11 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [showOtp, setShowOtp] = useState(false);
   const [otpCode, setOtpCode] = useState("");
+  // TRY FIRST (Dec 9 2026): what they typed on the three cards before this
+  // screen (src/lib/tryFirst.js), still only on this phone. With a list
+  // waiting, this is the screen that saves it (Anna: "The sign-in screen then
+  // says 'Save your list' and everything saves in one go").
+  const [typedList] = useState(() => tryFirstList(readTryFirst()));
 
   // SIGN-UP STEPS (src/lib/signupTrack.js): where people stop before they
   // have an account. Step names only, never what they typed.
@@ -137,8 +146,8 @@ export default function Register() {
   return (
     <AuthLayout
       icon={UserPlus}
-      title="Create your account"
-      subtitle="Sign up to get started"
+      title={typedList.length ? "Save your list" : "Create your account"}
+      subtitle={typedList.length ? "Make an account to keep it and get your reminders" : "Sign up to get started"}
       footer={
         <>
           Already have an account?{" "}
@@ -151,6 +160,20 @@ export default function Register() {
         </>
       }
     >
+      {typedList.length > 0 && (
+        <ul className="mb-6 space-y-1 rounded-xl border border-border p-3">
+          {typedList.slice(0, LIST_SHOWN).map((t, i) => (
+            <li key={i} className="flex items-start gap-2 text-sm text-foreground">
+              <Check className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />
+              <span className="min-w-0 break-words">{t}</span>
+            </li>
+          ))}
+          {typedList.length > LIST_SHOWN && (
+            <li className="pl-6 text-sm text-muted-foreground">and {typedList.length - LIST_SHOWN} more</li>
+          )}
+        </ul>
+      )}
+
       {/* Big Facebook / Google / Apple buttons first (Nov 29 2026). */}
       <SocialSignInButtons returnTo={safeReturnTo()} mode="register" />
 
