@@ -139,7 +139,8 @@ public class AlarmBehaviorTest {
         ownTheClock();
         View hold = a.findViewById(R.id.alarm_later_hold);
         touch(hold, MotionEvent.ACTION_DOWN);
-        ShadowLooper.idleMainLooper(450, TimeUnit.MILLISECONDS);
+        // (Timed off the hold's own length: 1 second from the build after 51.)
+        ShadowLooper.idleMainLooper(HoldLaterView.HOLD_MS - 250, TimeUnit.MILLISECONDS);
         assertFalse("Later happened before the hold was over", a.isFinishing());
         ShadowLooper.idleMainLooper(450, TimeUnit.MILLISECONDS);
         assertTrue("Later did not happen after a full hold", a.isFinishing());
@@ -478,7 +479,7 @@ public class AlarmBehaviorTest {
         AlarmActivity a = openJustNow(task("holdnow"));
         ownTheClock();
         touch(a.findViewById(R.id.alarm_later_hold), MotionEvent.ACTION_DOWN);
-        ShadowLooper.idleMainLooper(900, TimeUnit.MILLISECONDS);
+        ShadowLooper.idleMainLooper(HoldLaterView.HOLD_MS + 200, TimeUnit.MILLISECONDS);
         assertTrue("a full hold begun at once was not Later", a.isFinishing());
         assertTrue(sentToService(a).contains(AlarmService.ACTION_LATER));
     }

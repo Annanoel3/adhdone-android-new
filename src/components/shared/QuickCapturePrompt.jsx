@@ -958,9 +958,16 @@ const PREVIEW_RING_MS = 20 * 1000;
 const PREVIEW_TITLE = 'Move the laundry to the dryer';
 
 // The Later bar of the alarm screen from build 49 on, as the preview shows it:
-// it has to be held (it fills while a finger is on it), the same 0.7 seconds
-// as the real one (android: HoldLaterView). A quick tap only says so.
-function HoldLaterPreview({ title, onHeld, onTapped }) {
+// it has to be held (it fills while a finger is on it), for as long as the
+// real one on this phone's build (android: HoldLaterView.HOLD_MS): 0.7
+// seconds on builds 49 to 51, 1 second from the build after 51 (Anna, Dec 8
+// 2026: "make it so that later has to be held slightly longer"). A quick tap
+// only says so.
+const HOLD_LATER_MS = 700;
+const HOLD_LATER_LONGER_MS = 1000;
+const HOLD_LATER_LONGER_AFTER_BUILD = 51;
+const holdLaterMs = (build) => (Number(build) > HOLD_LATER_LONGER_AFTER_BUILD ? HOLD_LATER_LONGER_MS : HOLD_LATER_MS);
+function HoldLaterPreview({ title, onHeld, onTapped, holdMs = HOLD_LATER_MS }) {
   const [filling, setFilling] = useState(false);
   const timer = useRef(null);
   const down = useRef(false);
@@ -976,7 +983,7 @@ function HoldLaterPreview({ title, onHeld, onTapped }) {
       down.current = false;
       setFilling(false);
       onHeld();
-    }, 700);
+    }, holdMs);
   };
   const end = () => {
     if (!down.current) return;
@@ -999,7 +1006,7 @@ function HoldLaterPreview({ title, onHeld, onTapped }) {
       className="relative mt-4 w-full overflow-hidden text-center select-none"
       style={{ borderRadius: 28, background: 'rgba(255,255,255,0.13)', border: '1.5px solid rgba(255,255,255,0.34)', padding: '14px 16px', touchAction: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
     >
-      <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: filling ? '100%' : '0%', background: 'rgba(232,121,170,0.55)', transition: filling ? 'width 700ms linear' : 'width 180ms linear' }} />
+      <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: filling ? '100%' : '0%', background: 'rgba(232,121,170,0.55)', transition: filling ? `width ${holdMs}ms linear` : 'width 180ms linear' }} />
       <p className="relative text-xl font-extrabold">Hold for Later</p>
       <p className="relative text-sm truncate" style={{ opacity: 0.9 }}>{title}</p>
     </div>
@@ -1015,9 +1022,11 @@ function AlarmScreenPreview({ user, trial, onKeep, onRegular, busy }) {
   // Then the earlier screen is previewed, as before.
   const newScreenOn = (build) => build >= 49 && user?.alarm_screen !== 'classic' && !isIPhoneApp();
   const [newScreen, setNewScreen] = useState(() => newScreenOn(Number(user?.app_build) || 0));
+  // How long this phone's Later bar has to be held (holdLaterMs, above).
+  const [holdMs, setHoldMs] = useState(() => holdLaterMs(Number(user?.app_build) || 0));
   useEffect(() => {
     let gone = false;
-    phoneBuild().then((n) => { if (!gone && n > 0) setNewScreen(newScreenOn(n)); });
+    phoneBuild().then((n) => { if (!gone && n > 0) { setNewScreen(newScreenOn(n)); setHoldMs(holdLaterMs(n)); } });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1093,6 +1102,7 @@ function AlarmScreenPreview({ user, trial, onKeep, onRegular, busy }) {
         <div className="h-8" aria-hidden="true" />
         <HoldLaterPreview
           title={PREVIEW_TITLE}
+          holdMs={holdMs}
           onHeld={() => mock('Later means "I know, just not right now." Smart Reminders brings it back up later.')}
           onTapped={() => setNote('Keep holding to put it off.')}
         />

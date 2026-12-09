@@ -28,6 +28,11 @@ import android.view.View;
  * The fill runs on the clock, not on an animator, so a phone with animations
  * switched off still needs the full hold. A screen reader's double tap (or a
  * keyboard's Enter) counts as the hold: performClick().
+ *
+ * How long: 0.7 seconds on builds 49 to 51, 1 second from the build after 51
+ * (Anna, Dec 8 2026: "in the next build, make it so that later has to be held
+ * slightly longer"). The preview in the app holds for the same length as the
+ * build it runs on (QuickCapturePrompt.jsx, holdLaterMs).
  */
 public class HoldLaterView extends View {
 
@@ -37,7 +42,7 @@ public class HoldLaterView extends View {
         void onTapped();
     }
 
-    static final long HOLD_MS = 700L;
+    static final long HOLD_MS = 1000L;
     private static final long DRAIN_MS = 220L;
     private static final long TAP_MS = 300L;
     private static final int IDLE = 0;
