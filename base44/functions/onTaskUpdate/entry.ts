@@ -1,3 +1,4 @@
+// Dec 9 2026: WHAT THEY TAKE OFF A TASK STOPS BEING TOLD TO THE APP'S AI (shared/tookBack.ts). Anna: "I originally noted that the payment had to be done in person, but then I deleted that. But I've been getting notifications saying that I need to go in person to pay it." An edit by hand that takes words out of a task's name or notes is asked about once (did a fact go with them?); a fact that did is cut out of their first words (Task.original_input, kept as said in Task.first_words) and written on the task (Task.took_back) for Smart Reminders. took_back is one of the fields the planner reads.
 // Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". A flight (Task.is_flight) that is un-completed gets "3 hours before" back, not the hour before, and it goes out inside quiet hours. Also bundled shared/travelLead.ts: a "leave now" re-timed for a place farther than the 3-hour head start no longer says "head out now to get there on time", and a place more than 10 hours' drive away gets the plain hour before.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 16 2026 (late) so the bundled shared/reminderTitle.ts and alarmScreen.ts are picked up: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text"), which the phone's new alarm screen (build 49) needs to show that button. Nothing else changes here.
@@ -32,6 +33,7 @@ import { leaveOriginFor, fromWords, CHAIN_GAP_MS, ASSUMED_EVENT_MS, eventEndMs, 
 import { withPrep, prepNoteOf, rewordEntryForPrep } from '../../shared/prepNote.ts';
 import { aiServe } from '../../shared/aiPerson.ts';
 import { FLIGHT_LEAD_MINUTES, FLIGHT_LABEL, flightWords } from '../../shared/flight.ts';
+import { worthAsking, judgeTakenBack, takeBackFields } from '../../shared/tookBack.ts';
 
 const ONESIGNAL_APP_ID = Deno.env.get('ONESIGNAL_APP_ID');
 const ONESIGNAL_REST_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY');
@@ -269,6 +271,9 @@ const PLANNER_FIELDS = [
   // whether the text is typed yet, so typing it must not leave a planned
   // "want to type it out now?" standing.
   'texts_someone', 'text_person', 'text_message',
+  // What they have taken off the task by hand (shared/tookBack.ts, Dec 9
+  // 2026): the planner's line for the task says it no longer holds.
+  'took_back',
 ];
 const norm = (v: any) => (v === undefined || v === null || v === '' ? null : JSON.stringify(v));
 function plannerFieldsChanged(a: any, b: any): string[] {
@@ -809,6 +814,26 @@ async function handleTaskEvent(req: Request): Promise<Response> {
         } catch (e) {
           console.error('[onTaskUpdate] could not clear the eased plan:', e);
         }
+      }
+    }
+
+    // WHAT THEY TAKE OFF A TASK STOPS BEING TOLD TO THE APP'S AI
+    // (shared/tookBack.ts; Anna, Dec 9 2026). An edit by hand that took words
+    // out of the task's name or notes: the model is asked once whether a fact
+    // went with them. When one did, it is cut out of their first words and
+    // written on the task for Smart Reminders. The save here changes neither
+    // the name nor the notes, so the run it sets off asks nothing.
+    if (worthAsking(old_data, data)) {
+      try {
+        const judged = await judgeTakenBack(old_data, data, data.created_by || user.email);
+        if (judged) {
+          const fields = takeBackFields(data, judged, Date.now());
+          await base44.asServiceRole.entities.Task.update(event.entity_id, fields);
+          Object.assign(data, fields);
+          console.log(`[onTaskUpdate] ${event.entity_id}: taken off the task by hand and no longer told to the AI: "${judged.text}"${judged.words ? ' (cut from their first words)' : ''}`);
+        }
+      } catch (e) {
+        console.error('[onTaskUpdate] take-back not saved, the task stays as it reads:', e);
       }
     }
 

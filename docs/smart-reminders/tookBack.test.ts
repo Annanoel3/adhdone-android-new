@@ -1,8 +1,8 @@
 // Free check of "what they take off a task stops being told to the app's AI"
 // (no model call, no network). Run:
-// NO_COLOR=1 deno run --allow-env docs/smart-reminders/tookBack.test.ts
-// (--allow-env: the file under test also holds the model call, and the AI
-// client it loads reads the environment when it is imported.)
+// NO_COLOR=1 deno run --allow-env --no-config --node-modules-dir=none docs/smart-reminders/tookBack.test.ts
+// (The flags: the file under test also holds the model call, and the AI
+// client it loads reads the environment and is fetched by Deno itself.)
 import { takenOut, worthAsking, onlyRemoves, readAnswer, takeBackFields, tookBackLine, takeBackFacts, TOOK_BACK_KEEP, TOOK_BACK_SHOW_MS } from '../../base44/shared/tookBack.ts';
 
 let fails = 0;
