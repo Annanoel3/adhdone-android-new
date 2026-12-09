@@ -17,6 +17,13 @@
 //                           the words of the reminder at a task's own time,
 //                           both ways, side by side (a made-up task only).
 //
+//   { "took_back": { "said": "...", "name_before": "...", "name_now": "...",
+//                    "notes_before": "...", "notes_now": "..." } }
+//                           the take-back judge (shared/tookBack.ts, Dec 9 2026:
+//                           did an edit take a fact off a task?) on a made-up
+//                           task, both ways, side by side, with what would be
+//                           saved. Nothing is saved.
+//
 // Planner looks are compared with cronSmartTaskNudge's own owner preview:
 // { "email": "...", "preview": true, "ai_provider": "claude" | "openai" }.
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.25';
@@ -27,6 +34,7 @@ import { claudeKey, claudeFor, CLAUDE_FOR, CLAUDE_EVERYONE, CLAUDE_MODELS } from
 import { runTaskParse } from '../../shared/runTaskParse.ts';
 import { atTimeWords } from '../../shared/reminderTitle.ts';
 import { testGate } from '../../shared/testBudget.ts';
+import { judgeTakenBack, takeBackFields, worthAsking } from '../../shared/tookBack.ts';
 
 const timed = async <T>(fn: () => Promise<T>) => {
   const t0 = Date.now();
@@ -119,6 +127,19 @@ Deno.serve(aiServe(async (req) => {
       asPerson(me.email, () => timed(() => atTimeWords(task, at, tz, 20000, { spoken: !!w.spoken })), { provider: 'openai' }),
     ]);
     out.words = { task: task.title, claude, openai };
+  }
+
+  if (body?.took_back && typeof body.took_back === 'object') {
+    const w = body.took_back;
+    const cut = (v: any, n: number) => String(v || '').slice(0, n);
+    const before = { id: 'made-up', status: 'active', title: cut(w.name_before, 200), notes: cut(w.notes_before, 300), original_input: cut(w.said, 400), created_by: me.email };
+    const after = { ...before, title: cut(w.name_now, 200), notes: cut(w.notes_now, 300) };
+    const [claude, openai] = await Promise.all([
+      asPerson(me.email, () => timed(() => judgeTakenBack(before, after, me.email, 20000)), { provider: 'claude' }),
+      asPerson(me.email, () => timed(() => judgeTakenBack(before, after, me.email, 20000)), { provider: 'openai' }),
+    ]);
+    const save = (r: any) => (r?.value ? takeBackFields(after, r.value, Date.now()) : null);
+    out.took_back = { asked: worthAsking(before, after), claude, openai, would_save: { claude: save(claude), openai: save(openai) } };
   }
 
   return Response.json(out);

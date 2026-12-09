@@ -72,6 +72,17 @@
       "type": "string",
       "description": "The user's VERBATIM input (typed or transcribed) that created this task, stored exactly as spoken/typed with no cleanup. Used to audit AI parsing errors \u2014 e.g. when a date, subject, or misheard word ends up wrong, the raw phrasing can be compared against what the parser produced."
     },
+    "first_words": {
+      "type": "string",
+      "description": "Their words exactly as first said or typed, kept once when a take-back trimmed original_input (shared/tookBack.ts, Dec 9 2026). Empty on a task whose original_input was never trimmed. Never shown to the AI; only for looking back at what the parser was given."
+    },
+    "took_back": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Facts the person has taken off this task by hand (shared/tookBack.ts; Anna, Dec 9 2026): [{ text, at }], the newest 5. Written by onTaskUpdate when an edit takes words out of the task's name or notes and the model judges a fact went with them (a way it has to be done, a place, a person, a condition; never a day, a time or a repeat). The fact is also cut out of original_input. Smart Reminders is told on the task's line that it no longer holds, for 14 days."
+    },
     "description": {
       "type": "string",
       "description": "Detailed task description"
