@@ -12,7 +12,7 @@
       "timezone": "UTC",
       "interval_value": 1,
       "interval_unit": "hours",
-      "interval_anchor": "2026-05-07T22:20:59.562000",
+      "interval_anchor": "2026-05-07T22:20:59.562000Z",
       "ends_type": "never",
       "ends_on_date": null,
       "ends_after_count": null
