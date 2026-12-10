@@ -2048,12 +2048,24 @@ Deno.serve(aiServe(async (req) => {
     console.error('[REFILL] Second-push check failed:', e);
   }
 
-  lap('health check start');
   // The owner health check (see ownerHealthCheck below). Never fails the run.
-  try {
-    await ownerHealthCheck(base44, { allUsers, allTasks, now });
-  } catch (e) {
-    console.error("[HEALTH] check failed:", e);
+  // Once an hour, on Base44's own hourly run (Anna, Dec 10 2026), not on
+  // cron-job.org's every-15-minute runs: on slow daytime runs it took about
+  // 11 seconds and pushed those runs past cron-job.org's 30-second limit.
+  // The "Reminder Refill" workflow sends healthCheck: true. If no full check
+  // has run for 70 minutes (that workflow missed an hour), the next run does
+  // it anyway, so her alerts never stop.
+  const lastHealthMs = Date.parse(String(allUsers.find((u: any) => u?.email === OWNER_ALERT_EMAIL)?.owner_alert_marks?.health_ran_at || ''));
+  const healthDue = body?.healthCheck === true || !Number.isFinite(lastHealthMs) || now.getTime() - lastHealthMs > 70 * 60 * 1000;
+  if (healthDue) {
+    lap('health check start');
+    try {
+      await ownerHealthCheck(base44, { allUsers, allTasks, now });
+    } catch (e) {
+      console.error("[HEALTH] check failed:", e);
+    }
+  } else {
+    console.log(`[HEALTH] not this run: last full check ${Math.round((now.getTime() - lastHealthMs) / 60000)} min ago (Base44's hourly run does it)`);
   }
 
   const result = { success: true, flightsRead: flights.read, flightsFound: flights.found, flightsReplanned: flights.replanned, totalRecurringTasks: recurringTasks.length, refilled, skipped, staleStopped, focusCheckins, focusEnded, birthdayScheduled, birthdayRolledOver, birthdayTextReminders, repeatsRolled, eventPlansMoved, headsUpsMoved, eventScheduled, scheduledTextReminders, at: now.toISOString() };
@@ -2839,6 +2851,8 @@ async function ownerHealthCheck(base44: any, ctx: { allUsers: any[]; allTasks: a
   // Check 8's "come back to it tonight" waits (due8wait:<email>:<taskId> =
   // "<their date>|<promised time>"), saved with the other marks.
   let marksDirty = false;
+  // When the full check last ran: the hourly gate before the call reads it.
+  if (!ctx.dryRun) { marks.health_ran_at = new Date(nowMs).toISOString(); marksDirty = true; }
 
   // 1. Can the app reach OpenAI? One tiny completion. A 429 here is the "no
   //    credits" that silently broke every AI feature on Oct 8 2026.
