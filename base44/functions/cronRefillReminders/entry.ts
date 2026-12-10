@@ -1683,6 +1683,14 @@ Deno.serve(aiServe(async (req) => {
   eventTasks.sort((a, b) => new Date(a.next_reminder || 0).getTime() - new Date(b.next_reminder || 0).getTime());
   const EVENT_PASS_BUDGET_MS = 3 * 60 * 1000;
 
+  // One refused try per person, not one per task (Anna, Dec 10 2026). When
+  // OneSignal answers that a person's phone isn't signed up for pushes at all,
+  // their other event tasks due this run wait out the same 2 hours as the one
+  // refused. Before, each run tried the next of their tasks: about 6 seconds
+  // and an AI call for the words each time, for a push that can't go out, and
+  // the run went past cron-job.org's 30-second limit.
+  const unsubscribedEmails = new Set<string>();
+  const heldForRefusal: string[] = [];
   lap('event pass start');
   for (const task of eventTasks) {
     if (Date.now() - now.getTime() > EVENT_PASS_BUDGET_MS) {
@@ -1690,7 +1698,7 @@ Deno.serve(aiServe(async (req) => {
       break;
     }
     if (isBeingScheduledElsewhere(task, now.getTime()) || isInRetryBackoff(task, now.getTime())) continue;
-    if (refusedEmails.has(task.notification_recipient_email)) continue;
+    const refusedThisRun = refusedEmails.has(task.notification_recipient_email);
     // Nothing inside the booking window yet? Nothing to do (and no need to
     // read the task again).
     // A task that isn't an event books only its reminder at its own time, or
@@ -1701,6 +1709,10 @@ Deno.serve(aiServe(async (req) => {
     const hasDue = task.reminder_schedule.some((e: any) =>
       !isBookedId(e?.notification_id) && isBookableNow(e?.send_at, now.getTime()) && bookable(task, e));
     if (!hasDue) continue;
+    if (refusedThisRun) {
+      if (unsubscribedEmails.has(task.notification_recipient_email) && !task.silenced) heldForRefusal.push(task.id);
+      continue;
+    }
     // Read the task again right before booking, and book from that copy:
     // finished, deleted or back-burnered since the run started gets nothing,
     // and a plan the user edited meanwhile isn't overwritten with the old one.
@@ -1712,6 +1724,7 @@ Deno.serve(aiServe(async (req) => {
     const newIds: string[] = [];
 
     let eventRejected = false;
+    let eventUnsubscribed = false;
     for (const entry of schedule) {
       // Skip entries already booked with a real OneSignal id. A missing id OR a
       // `planned_…` placeholder both mean "not booked yet" (the birthday pass
@@ -1763,6 +1776,7 @@ Deno.serve(aiServe(async (req) => {
         } else if (result && result.success === false) {
           console.warn(`[REFILL] OneSignal refused an event reminder for "${task.title}": ${result.error || 'unknown error'}`);
           eventRejected = true;
+          if (/not subscribed/i.test(String(result.error || ''))) eventUnsubscribed = true;
           break;
         }
       } catch (e) {
@@ -1774,6 +1788,7 @@ Deno.serve(aiServe(async (req) => {
 
     if (eventRejected) {
       refusedEmails.add(task.notification_recipient_email);
+      if (eventUnsubscribed) unsubscribedEmails.add(task.notification_recipient_email);
       // Same rule as recurring tasks: don't hammer OneSignal every run for a
       // device that can't be reached. Anything booked above is still saved below.
       await base44.asServiceRole.entities.Task.update(task.id, {
@@ -1808,6 +1823,12 @@ Deno.serve(aiServe(async (req) => {
     }
   }
 
+  if (heldForRefusal.length) {
+    const until = new Date(now.getTime() + RETRY_AFTER_MS).toISOString();
+    await Promise.all(heldForRefusal.map((id) =>
+      base44.asServiceRole.entities.Task.update(id, { reminder_retry_after: until }).catch(() => {})));
+    console.log(`📵 [REFILL] Held ${heldForRefusal.length} more event task(s) until ${until}: OneSignal says their phone isn't signed up for pushes`);
+  }
   lap('event pass done');
 
   // ── Scheduled texts (📞) — hourly follow-ups on the day-of until sent ─────────
