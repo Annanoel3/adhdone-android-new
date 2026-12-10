@@ -835,6 +835,13 @@ How it works, and how it must keep working:
    emails and the published copy's log), next to Base44's own hourly run of the newest
    copy. So a change to that job is only half live until Publish. The same account had a
    timer for `cronTaskReminders`, a function that no longer exists.
+   cron-job.org stops waiting after 30 seconds ("Timeout" emails; the run itself still
+   finishes). Dec 10 2026 (Anna: "Make both fixes"), to keep its runs short: the owner
+   health check runs only on Base44's hourly run (the workflow sends `healthCheck: true`),
+   or on any run once 70 minutes pass with no full check (`owner_alert_marks.health_ran_at`);
+   and when OneSignal answers "not subscribed" for an event reminder, that person's other
+   event tasks due in the same run get the same 2-hour `reminder_retry_after`, so it's one
+   refused try per person, not per task (each cost ~6 s and an AI call for the words).
 7. **A new account hears from it the first day (Anna, Oct 22 2026).** Someone who joined in
    the last day and has had nothing from Smart Reminders gets a "NEW HERE" line, so one of
    their first tasks is mentioned that same day even with no date or a low priority. The
