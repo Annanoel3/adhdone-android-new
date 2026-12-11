@@ -10,6 +10,7 @@ import { createPageUrl } from "@/utils";
 import { updateTodaysSummary } from "../components/utils/dailySummaryHelper";
 import { cancelScheduledReminder } from "../components/utils/reminderScheduler";
 import { snoozeTask, recordReminderDismissed, stashReminderDone } from "../components/utils/snoozeTask";
+import { serverMakesCopy, repeatDoneBody, askOnce } from "@/lib/repeatDone";
 import { usePluginPresent } from "../components/shared/WidgetTaskSync";
 import { formatTimeRange } from "../components/utils/timeRangeLabel";
 import PrepNoteBox from "../components/tasks/PrepNoteBox";
@@ -118,6 +119,9 @@ export default function TaskNotification() {
   const actedRef = React.useRef(false);
   const taskRef = React.useRef(null);
   const autoDoneRef = React.useRef(false);
+  // REPEAT DONE: the ask to the server for a repeating task's next copy
+  // (src/lib/repeatDone.js). One per task at a time.
+  const serverCopyRef = React.useRef(null);
   useEffect(() => {
     const fromAlarm = new URLSearchParams(window.location.search).get('from') === 'alarm';
     return () => {
@@ -230,16 +234,28 @@ export default function TaskNotification() {
     setProcessingAction('complete');
     setSaveError(null);
 
-    // A repeating task's next copy needs two lookups before it can be made (is
-    // one already there? whose phone is it for?). They start NOW, while Done is
-    // saving, so that the copy is the very next request out once it has saved
-    // (prepareNextCopy in taskRecurrence has the why: Nov 14 2026, Anna, on the
-    // second "repeating task has no next copy" alert: "Why does this keep
-    // happening"). Nothing is made here; if Done doesn't save, nothing is.
+    // REPEAT DONE (Dec 10 2026; src/lib/repeatDone.js has the why). A repeating
+    // task's next copy is asked of the SERVER, and the ask leaves the phone in
+    // the same instant as the Done below, not after it has saved. Done from a
+    // reminder or an alarm opens the app only to tick the task off, and the
+    // phone is put away again within a second: three times (Nov 6, Nov 14,
+    // Dec 10 2026) the Done saved and the app was gone before its next request,
+    // the one that made the copy, and the repeat ended there (Anna, Nov 14:
+    // "Why does this keep happening"). The server waits for this Done to land
+    // and makes nothing if it doesn't, so nothing is made here either way.
     const repeats = !!task.recurrence_pattern && task.recurrence_pattern !== 'none';
     const recurrence = repeats ? import('../components/utils/taskRecurrence') : null;
     if (recurrence) recurrence.catch(() => {});
-    const prepared = recurrence ? recurrence.then((m) => m.prepareNextCopy(task)).catch(() => null) : null;
+    const serverCopy = serverMakesCopy(task)
+      ? askOnce(serverCopyRef, task.id, async () => {
+          // The same wait for a connection the Done itself gets (withRetries),
+          // so the two go out together. Sent once: a second send could have
+          // two server jobs each make a copy.
+          await waitForOnline(RETRY_DEADLINE_MS);
+          const res = await base44.functions.invoke('cancelTaskNotifications', repeatDoneBody(task));
+          return res?.data ?? res;
+        })
+      : null;
 
     try {
       const now = new Date();
@@ -278,16 +294,11 @@ export default function TaskNotification() {
       // alarm at 8:08 got no copy for the next day, and nothing else makes it).
       if (repeats) {
         try {
-          const { createNextRecurrence } = await recurrence.catch(() => import('../components/utils/taskRecurrence'));
-          // The lookups made ahead are used for the first try only: a second
-          // try looks again, so a copy that did land (its answer lost on the
-          // way back) is found instead of made twice.
-          let ahead = prepared;
-          await withRetries(() => {
-            const opts = ahead ? { prepared: ahead } : {};
-            ahead = null;
-            return createNextRecurrence(task, opts);
-          });
+          const { nextCopyAfterDone } = await recurrence.catch(() => import('../components/utils/taskRecurrence'));
+          // The server's copy when it made one (asked above, with the Done);
+          // otherwise made here as before, tried again on a passing failure,
+          // each try looking first so a copy that did land isn't made twice.
+          await nextCopyAfterDone(task, serverCopy, withRetries);
           window.dispatchEvent(new CustomEvent('tasks-changed'));
         } catch (e) {
           console.error('Failed to create next recurrence:', e);

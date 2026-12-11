@@ -3,6 +3,7 @@ import { INTERVAL_MS } from './taskSchedule';
 import { scheduleReminder, cancelScheduledReminder } from './reminderScheduler';
 import { commitNotificationIds } from './notificationOwnership';
 import { nthOfTask, nextMonthNthWeekday, monthDayWanted, nextMonthSameDay, monthDayToKeep } from './repeatTime';
+import { serverMakesCopy, serverMadeCopy, withinMs, REPEAT_DONE_ANSWER_MS } from '@/lib/repeatDone';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Until this time a finish still counts toward the day before (see
@@ -324,8 +325,9 @@ async function findNextCopy(task, nextDate) {
 }
 
 // The lookups a next copy needs before it can be made (is one already there?
-// whose phone is it for?), started AHEAD of the finish. Only the reminder
-// page's Done uses it (TaskNotification.handleComplete), for this reason:
+// whose phone is it for?), started AHEAD of the finish. The reminder page's
+// Done used it until Dec 10 2026 (it asks the server for the copy now, in the
+// same instant as the Done: nextCopyAfterDone above). Kept for this reason:
 // Done on a reminder or an alarm opens the app just to tick the task off, and
 // the person puts the phone away again, often within a second. The copy used
 // to need three trips to the server AFTER Done had saved (the task's record,
@@ -353,6 +355,34 @@ export function prepareNextCopy(task, now = new Date()) {
 // second copy), and taking the completion back waits for that copy so the
 // right one is removed.
 const makingCopy = new Map();
+
+// REPEAT DONE (Dec 10 2026; src/lib/repeatDone.js has the why). Done on the
+// reminder page asks the SERVER for the next copy in the same instant as the
+// Done itself, so the copy no longer depends on the app staying open.
+// `serverAnswer` is that ask's answer (a promise; null when there was none).
+// A plain yes from the server ends it here. Anything else and the copy is
+// made on the phone the way it always was, looked up fresh first, so a copy
+// that did land is found and not made twice. While either is under way the
+// task counts as "making its copy": the once-per-open repair on Home makes
+// no second one, and taking the Done back waits for it (removeNextRecurrence).
+// `retry` is the page's own retry helper.
+export function nextCopyAfterDone(task, serverAnswer, retry = (fn) => fn()) {
+  if (!serverMakesCopy(task)) return retry(() => createNextRecurrence(task));
+  if (makingCopy.has(task.id)) return makingCopy.get(task.id);
+  const job = (async () => {
+    let answer = null;
+    try { answer = await withinMs(serverAnswer, REPEAT_DONE_ANSWER_MS); } catch (e) { answer = null; }
+    if (serverMadeCopy(answer)) {
+      // The phone's alarm list learns about it from the server; this is the
+      // app's own look, as after a copy it made itself.
+      import('./widgetBridge').then((m) => m.refreshAlarms()).catch(() => {});
+      return { task: { id: answer.next_id }, nextDate: null, by: 'server' };
+    }
+    return retry(() => makeNextCopy(task, {}));
+  })().finally(() => makingCopy.delete(task.id));
+  makingCopy.set(task.id, job);
+  return job;
+}
 
 // opts.finishedAt: when the task was really finished, for a copy made later
 // than that (repairMissingRepeats): the next day is counted from then, so a

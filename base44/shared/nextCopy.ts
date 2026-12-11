@@ -1,6 +1,11 @@
-// The next copy of a repeating task, made on the SERVER for one case only: a
-// phone checking in from the background (cancelTaskNotifications, mode
-// push_state, Android builds 48 on), which arrives signed in as the person.
+// The next copy of a repeating task, made on the SERVER in two cases, both
+// arriving signed in as the person:
+//  - a phone checking in from the background (cancelTaskNotifications, mode
+//    push_state, Android builds 48 on): every repeat of theirs that stopped;
+//  - Done on a reminder or on the phone's alarm (mode repeat_done, Dec 10
+//    2026; src/lib/repeatDone.js has the why): that one task, sent in the same
+//    instant as the Done, so the copy no longer depends on the app staying
+//    open (`only` below).
 //
 // Why (Anna, Nov 6 2026, "yes" to making a missing next copy when a phone
 // checks in, under the person's own sign-in): Chad finished his 8 AM daily
@@ -337,15 +342,24 @@ async function carriesOnAs(base44: any, task: any, families: Map<string, any[]>)
 // whose next copy was never made: linked to a copy already there, or made now
 // and its at-the-time reminder booked (schedulePush, as the person, the same
 // booking the app makes) and sent to the phone's alarm list.
+//
+// opts.only (REPEAT DONE): one finished task, as just read. Only that task is
+// looked at, and it is treated the way the app treats a Done that just
+// happened (taskRecurrence.makeNextCopy): its next copy is made unless one for
+// that day is already there. The "does this repeat carry on?" test is for
+// repeats found broken later and is not asked of it. Two Dones seconds apart
+// are two requests, each for its own task, so neither makes the other's copy.
 export async function repairMissingRepeatsAs(
   base44: any,
-  opts: { email: string; owner: any; nowMs?: number },
+  opts: { email: string; owner: any; nowMs?: number; only?: any },
 ): Promise<{ made: string[]; linked: string[]; booked: number; errors: string[] }> {
   const out = { made: [] as string[], linked: [] as string[], booked: 0, errors: [] as string[] };
   const nowMs = opts.nowMs ?? Date.now();
   const since = new Date(nowMs - REPAIR_DAYS * DAY_MS).toISOString();
   let rows: any[] = [];
-  try {
+  if (opts.only) {
+    rows = opts.only.status === 'completed' ? [opts.only] : [];
+  } else try {
     // Repeating tasks only, so 30 days of them fit (a plain list of everything
     // finished would be cut off at its newest rows for someone busy).
     rows = await base44.entities.Task.filter({ status: 'completed', completed_at: { $gte: since }, recurrence_pattern: { $ne: 'none' } }, '-completed_at', 200);
@@ -358,7 +372,7 @@ export async function repairMissingRepeatsAs(
     if (!t?.id || t.parent_task_id || !t.recurrence_pattern || t.recurrence_pattern === 'none') continue;
     if (isBirthday(t) || t.next_occurrence_id) continue;
     try {
-      const onward = await carriesOnAs(base44, t, families);
+      const onward = opts.only ? null : await carriesOnAs(base44, t, families);
       if (onward?.id) {
         await base44.entities.Task.update(t.id, { next_occurrence_id: onward.id }).catch(() => {});
         out.linked.push(t.id);

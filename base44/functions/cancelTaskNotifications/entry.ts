@@ -1,3 +1,4 @@
+// Dec 10 2026: REPEAT DONE (mode repeat_done; src/lib/repeatDone.js has the why, shared/nextCopy.ts makes the copy). Done on a reminder or on the phone's alarm now sends this request in the same instant as the Done itself, and the next copy of a repeating task is made here, under the person's own sign-in, whatever happens to the app afterwards. Until now the copy was a second request the app sent once Done had saved, and when Android froze the app in between, the repeat ended (Nov 6, Nov 14, Dec 10 2026; Anna: "Why does this keep happening").
 // Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close. Afternoon, asked "an alarm at a set time that rings out or is closed with Home/Back: follow the same 5 then 10?", Anna: "The answer to your question is yes." So the alarm_choice report of a ring-out (ignored) or a Home / Back (closed) on such a task books its come-back too (phoneReport, afterMissed): 5 minutes after it stopped, then 10; no break. right_then_preview takes as_of and shows missed_now_brings_it_back.
 // Nov 27 2026 (midday): FRESH PUSH ADDRESS. When a notification to a phone has been refused by Google's push service since that phone's last 12-hour check, the answer to its next check carries fresh_push_address: true, and the Android build after 49 throws its push address away and gets a new one (PushHealthWorker); builds before ignore the word. The check also keeps an 8-character one-way tag of the address before and after (never the address), so a phone that keeps handing over a refused address can be seen.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
@@ -495,6 +496,11 @@ async function logAlarmChoice(base44: any, email: string, e: { task_id: string; 
 //    this morning at woke_at (WakeWatch on the phone).
 // Only the signed-in person's own tasks and profile are touched.
 const PAIR_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+// REPEAT DONE: how long the server waits for the app's own Done to land
+// before giving up (the two requests leave the phone together; the Done is
+// the quicker one), and how often it looks.
+const REPEAT_DONE_WAIT_MS = 8000;
+const REPEAT_DONE_LOOK_MS = 500;
 // STOP COMBINING (Anna, Dec 1 2026: "Stop combining", after Done on an alarm
 // about two tasks finished only one of them and nobody could tell which).
 // Two tasks never share one alarm now: every pair the phone asks about is
@@ -636,6 +642,58 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
     // The answer also names the alarm screen this phone shows (build 49 on),
     // and asks for a fresh push address when one was refused (above).
     return Response.json({ success: true, alarm_screen: alarmScreenFor(owner), ...(state.asked_fresh ? { fresh_push_address: true } : {}) });
+  }
+
+  // REPEAT DONE (Dec 10 2026; src/lib/repeatDone.js has the why). The reminder
+  // page sends this in the same instant as the Done itself. The next copy of a
+  // repeating task used to be a second request the app sent once Done had
+  // saved; when Android froze the app in between, the repeat ended there. Now
+  // the copy is made here whatever happens to the app: under the person's own
+  // sign-in (this request is theirs; never asServiceRole, RULES §8.5), the same
+  // copy the 12-hour check-in above makes, for this one task only.
+  // It NEVER finishes the task. It waits for the app's own Done to land (a
+  // look every half second, REPEAT_DONE_WAIT_MS at most) and makes nothing
+  // when it doesn't: a Done that didn't save is still an open task.
+  if (body.mode === 'repeat_done') {
+    const id = String(body?.taskId || '').trim();
+    if (!id) return Response.json({ success: false, error: 'taskId required' }, { status: 400 });
+    let done: any = null;
+    let seen = false;
+    const until = Date.now() + REPEAT_DONE_WAIT_MS;
+    for (;;) {
+      const rows = await base44.entities.Task.filter({ id }).catch(() => null);
+      const t = Array.isArray(rows) ? rows[0] : null;
+      if (t) seen = true;
+      if (t && t.status === 'completed') { done = t; break; }
+      // Read fine and not there: deleted, or not theirs. Nothing to wait for.
+      if (Array.isArray(rows) && !t) break;
+      if (Date.now() + REPEAT_DONE_LOOK_MS > until) break;
+      await new Promise((r) => setTimeout(r, REPEAT_DONE_LOOK_MS));
+    }
+    if (!done) {
+      console.log(`[phoneReport] repeat_done ${email}: task ${id} ${seen ? 'was not finished in time' : 'not found'}, nothing made`);
+      return Response.json({ success: true, finished: false, next_id: null, made: 0 });
+    }
+    const repeats = !!done.recurrence_pattern && done.recurrence_pattern !== 'none';
+    if (!repeats || done.parent_task_id || !owner) {
+      return Response.json({ success: true, finished: true, next_id: done.next_occurrence_id || null, made: 0 });
+    }
+    let fixed = { made: [] as string[], linked: [] as string[], booked: 0, errors: [] as string[] };
+    try {
+      fixed = await repairMissingRepeatsAs(base44, { email: String(me.email), owner, nowMs: Date.now(), only: done });
+    } catch (e) {
+      console.warn('[phoneReport] repeat_done next copy failed:', (e as any)?.message || e);
+      return Response.json({ success: true, finished: true, next_id: null, made: 0, failed: true });
+    }
+    // The copy just made, or the one the task already names (made before, or
+    // found there for that day and linked).
+    let nextId: string | null = fixed.made[0] || done.next_occurrence_id || null;
+    if (!nextId) {
+      const again = (await base44.entities.Task.filter({ id }).catch(() => []))?.[0];
+      nextId = again?.next_occurrence_id || null;
+    }
+    console.log(`[phoneReport] repeat_done ${email}: task ${id} next copy ${fixed.made.length ? `made ${fixed.made[0]} (reminders booked: ${fixed.booked})` : nextId ? `already there (${nextId})` : 'not made'}${fixed.errors.length ? `, errors: ${fixed.errors.join(' | ')}` : ''}`);
+    return Response.json({ success: true, finished: true, next_id: nextId, made: fixed.made.length, booked: fixed.booked });
   }
 
   // Every change to the phone's push sign-up, the moment it happens
@@ -931,7 +989,7 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
 Deno.serve(aiServe(async (req) => {
   try {
     const body = await req.json();
-    if (body?.mode === 'alarm_choice' || body?.mode === 'pair' || body?.mode === 'woke' || body?.mode === 'push_state' || body?.mode === 'push_change') {
+    if (body?.mode === 'alarm_choice' || body?.mode === 'pair' || body?.mode === 'woke' || body?.mode === 'push_state' || body?.mode === 'push_change' || body?.mode === 'repeat_done') {
       return await phoneReport(req, body);
     }
     const { taskId } = body || {};
