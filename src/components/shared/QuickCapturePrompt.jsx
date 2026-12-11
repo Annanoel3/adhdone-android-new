@@ -1555,6 +1555,15 @@ const hhmmLabel = (hhmm) => {
 // was clear about when they sleep, checkQuietHoursFit has already moved them
 // (Anna, Oct 19 2026: what they tell the app has to be acted on); then this
 // says so instead of asking, once, with the new hours ready to change.
+// What the check looks for, the same number as FIT_VERSION in
+// base44/functions/checkQuietHoursFit (change both together). 2, Dec 10 2026:
+// it also looks for hours they said they are up and want to use ("early
+// mornings are my best time" with quiet hours until 8 AM); before, it only
+// asked whether quiet hours covered their sleep. An answer saved before that
+// is asked for again once. One they already answered here, or that moved
+// their hours, stands.
+const FIT_VERSION = 2;
+const fitSettled = (f) => !!f && (f.v === FIT_VERSION || !!f.answered_key || !!f.applied);
 // The same as fitKey in base44/functions/checkQuietHoursFit: change both
 // together.
 const fitKey = (u) => JSON.stringify([
@@ -1634,7 +1643,7 @@ export function QuietHoursReviewPrompt({ user, theme, currentPageName }) {
       if (!review) {
         const key = fitKey(user);
         let f = fitThisOpen && fitThisOpen.key === key ? fitThisOpen
-          : (user.quiet_hours_fit && user.quiet_hours_fit.key === key ? user.quiet_hours_fit : null);
+          : (user.quiet_hours_fit && user.quiet_hours_fit.key === key && fitSettled(user.quiet_hours_fit) ? user.quiet_hours_fit : null);
         if (!f) {
           try {
             const res = await base44.functions.invoke('checkQuietHoursFit', {});

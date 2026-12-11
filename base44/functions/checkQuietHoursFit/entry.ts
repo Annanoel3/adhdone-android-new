@@ -1,6 +1,23 @@
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 6 2026 (night) so the bundled shared/aiCost.ts is picked up: AI token counts per feature (counting only, nothing else changes).
-// Do this person's quiet hours cover the hours they sleep?
+// Do this person's quiet hours cover the hours they sleep, and leave open the
+// hours they said they want to use?
+//
+// Dec 10 2026: THE HOURS THEY WANT TO USE. Until now the only question was
+// whether quiet hours covered their sleep. Someone new wrote that she is very
+// much a morning person and that early mornings are her best time to get
+// things done; she had signed up before 6 AM and set a task for 5:30 AM. The
+// check answered "fits: a morning person sleeps at night" and left her quiet
+// hours ending at 8 AM, so nothing the app picks itself could reach her in
+// the hours she named. Anna: "The app better have used this to tailor her
+// experience. It is already supposed to do that." The check now also asks
+// whether quiet hours cover hours they plainly said they are up and want to
+// use, and suggests moving only the end that is wrong (the hour they named;
+// 6 AM for "early mornings", midnight for "late at night" when they named
+// none). What happens with the answer is unchanged: starting hours are moved
+// and the popup tells them; hours they set themselves are only asked about.
+// FIT_VERSION: an answer from before this is asked for again once, unless
+// they already answered the popup or had their hours moved (those stand).
 //
 // Anna, Oct 18 2026: "If someone says they work the night shift, prompt them to
 // make new quiet hours." Michelle wrote "i work night shift" and works 10:30 PM
@@ -34,6 +51,11 @@ import OpenAI from 'npm:openai';
 import { lean } from '../../shared/aiCost.ts';
 import { secrets } from 'base44:runtime';
 import { aiServe } from '../../shared/aiPerson.ts';
+
+// What the check looks for. 2 (Dec 10 2026): also hours they said they are up
+// and want to use. The same number as FIT_VERSION in
+// src/components/shared/QuickCapturePrompt.jsx: change both together.
+const FIT_VERSION = 2;
 
 // The same as fitKey in src/components/shared/QuickCapturePrompt.jsx: change
 // both together.
@@ -82,7 +104,9 @@ Their work hours: ${work.length ? `\n${work.map((l) => `- ${l}`).join('\n')}` : 
 
 Do these quiet hours fit the hours this person most likely sleeps? Judge it the way a thoughtful person would, from what they said and their work hours together. Someone who works nights or overnight shifts, or who otherwise sleeps during the day, usually doesn't fit quiet hours of 10 PM to 8 AM: the app then stays silent while they're awake and rings while they sleep. An ordinary daytime schedule fits. When nothing they said or saved tells you anything about when they work or sleep, it fits: never guess at a problem.
 
-If it doesn't fit, and what they said or their work hours make their sleep reasonably clear (for example, the stretch after a night shift ends), suggest quiet hours that would cover it. Otherwise leave the suggestion empty.
+Quiet hours can also be wrong the other way: they can cover hours this person told you they are up and want to use. Someone who says they get up early, or that early mornings are when they get the most done, doesn't fit quiet hours that run until 8 AM: the app stays silent through the hours they called their best. Someone who says they do their best work late at night doesn't fit quiet hours that start at 10 PM. This counts only when they said it plainly. Liking mornings, or calling themselves a morning person or a night owl and nothing more, says nothing about which hours they want to use: that fits.
+
+If it doesn't fit, and what they said or their work hours make it reasonably clear which hours are wrong, suggest quiet hours that would fit. For sleep at other hours (for example, the stretch after a night shift ends), suggest hours that cover it. For hours they are up and want to use, keep the rest of their quiet hours as they are and move only the end that is wrong: to the hour they named, or, when they named none, 6:00 AM for early mornings and midnight for late nights. Otherwise leave the suggestion empty.
 
 Separately: from what they said, do they have a job, shifts, classes or another commitment with regular hours, the kind of hours they could enter as a work schedule? Someone who mentions a job they go to or work from, shift work or school counts. Occasional gigs, chores, hobbies, caring for family at home, being retired, or saying nothing about it do not. Judge what they actually said; never guess.
 
@@ -135,7 +159,11 @@ async function aiHandledRequest(req: Request) {
 
     const key = fitKey(user);
     const prev = user.quiet_hours_fit;
-    if (!previewEmail && prev && prev.key === key && typeof prev.fits === 'boolean') return Response.json(prev);
+    // An answer from before FIT_VERSION is asked for again once, unless they
+    // already answered the popup or had their hours moved: those stand.
+    const settled = !!prev && prev.key === key && typeof prev.fits === 'boolean'
+      && (prev.v === FIT_VERSION || !!prev.answered_key || !!prev.applied);
+    if (!previewEmail && settled) return Response.json(prev);
 
     const aboutMe = String(user.about_me || '').trim();
     const work = await workLines(base44, user);
@@ -155,6 +183,7 @@ async function aiHandledRequest(req: Request) {
       const moved = { ...user, quiet_hours_enabled: true, quiet_hours_start: verdict.start, quiet_hours_end: verdict.end };
       const appliedFit = {
         key: fitKey(moved),
+        v: FIT_VERSION,
         fits: true,
         start: null,
         end: null,
@@ -191,6 +220,7 @@ async function aiHandledRequest(req: Request) {
     const unsure = verdict.fits === false && !(verdict.start && verdict.end);
     const fit = {
       key,
+      v: FIT_VERSION,
       fits: unsure ? true : verdict.fits,
       unsure,
       why: verdict.why || null,
