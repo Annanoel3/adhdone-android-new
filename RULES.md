@@ -844,6 +844,11 @@ How it works, and how it must keep working:
    and when OneSignal answers "not subscribed" for an event reminder, that person's other
    event tasks due in the same run get the same 2-hour `reminder_retry_after`, so it's one
    refused try per person, not per task (each cost ~6 s and an AI call for the words).
+   Dec 11 2026 (Anna: "Save it"): birthday reminders too. A "not subscribed" on a
+   birthday booking gives that birthday, and that person's other birthdays in the run, the
+   same 2-hour `reminder_retry_after`, and their event tasks in that run are held as above.
+   Only the booking waits; rollover and plan building still run. Before, two birthdays of
+   one person whose phone left were tried on every run, 1 to 5 s each.
 7. **A new account hears from it the first day (Anna, Oct 22 2026).** Someone who joined in
    the last day and has had nothing from Smart Reminders gets a "NEW HERE" line, so one of
    their first tasks is mentioned that same day even with no date or a low priority. The
