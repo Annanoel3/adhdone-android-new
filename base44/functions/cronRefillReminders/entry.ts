@@ -1011,6 +1011,11 @@ Deno.serve(aiServe(async (req) => {
     t.notification_recipient_email
   );
 
+  // People OneSignal answered "not subscribed" for in this pass (Dec 10 2026):
+  // their other birthdays wait out the same 2 hours, and so do their event
+  // tasks in the event pass below (it starts from this set).
+  const birthdayUnsubscribedEmails = new Set<string>();
+
   for (const task of birthdayTasks) {
     const ownerName = ownGreetingName(userMap[task.notification_recipient_email]);
     const isOwn = !!task.is_own_birthday || !task.birthday_person;
@@ -1104,8 +1109,17 @@ Deno.serve(aiServe(async (req) => {
     }
 
     // 3. Promote planned entries within the scheduling window
+    // Held like the other passes (Anna, Dec 11 2026): when OneSignal has said
+    // this person's phone isn't signed up for pushes, in this run or in the
+    // last 2 hours, their birthday reminders wait out those 2 hours instead of
+    // being tried again on every run. They were tried every 15 minutes, 2 to 5
+    // seconds each, and helped push the run past cron-job.org's 30 seconds.
+    // Only booking waits: the rollover and plan building above still run.
+    const birthdayHeld = isInRetryBackoff(task, now.getTime()) || refusedEmails.has(task.notification_recipient_email);
+    let holdBirthday = !isInRetryBackoff(task, now.getTime()) && birthdayUnsubscribedEmails.has(task.notification_recipient_email);
     const newIds: string[] = [];
     for (const entry of schedule) {
+      if (birthdayHeld || holdBirthday) break;
       // Already booked with a real OneSignal notification. Do NOT trust
       // entry.scheduled — that flag isn't in the Task schema, so it's stripped
       // on save and always comes back undefined, which previously caused this
@@ -1175,6 +1189,11 @@ Deno.serve(aiServe(async (req) => {
           const why = String(result?.reason || result?.error || JSON.stringify(result || {})).slice(0, 300);
           if (entry.book_error !== why) { entry.book_error = why; dirty = true; }
           console.warn(`[REFILL] Birthday reminder not booked for ${task.id}: ${why}`);
+          if (/not subscribed/i.test(why)) {
+            holdBirthday = true;
+            birthdayUnsubscribedEmails.add(task.notification_recipient_email);
+            refusedEmails.add(task.notification_recipient_email);
+          }
         }
       } catch (e) {
         console.error(`[REFILL] Birthday schedule failed for ${task.id}:`, e);
@@ -1199,6 +1218,11 @@ Deno.serve(aiServe(async (req) => {
         dirty = true;
       }
       if (orphans.length || newIds.length) ids = liveIds;
+    }
+    if (holdBirthday) {
+      const until = new Date(now.getTime() + RETRY_AFTER_MS).toISOString();
+      await base44.asServiceRole.entities.Task.update(task.id, { reminder_retry_after: until }).catch(() => {});
+      console.log(`📵 [REFILL] Birthday reminders for ${task.id} held until ${until}: OneSignal says their phone isn't signed up for pushes`);
     }
 
     if (dirty) {
@@ -1689,7 +1713,7 @@ Deno.serve(aiServe(async (req) => {
   // refused. Before, each run tried the next of their tasks: about 6 seconds
   // and an AI call for the words each time, for a push that can't go out, and
   // the run went past cron-job.org's 30-second limit.
-  const unsubscribedEmails = new Set<string>();
+  const unsubscribedEmails = new Set<string>(birthdayUnsubscribedEmails);
   const heldForRefusal: string[] = [];
   lap('event pass start');
   for (const task of eventTasks) {
