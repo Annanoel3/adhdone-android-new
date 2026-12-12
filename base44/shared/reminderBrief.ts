@@ -167,7 +167,19 @@
 // on a morning with nothing put off, one reminder at once and the rest spread
 // over the day around the reminders she set herself, so it does not go quiet.
 // Her doc was updated to match.
-export const REMINDER_BRIEF_VERSION = 'brief-2026-11-16-r50';
+//
+// r51 (Dec 12 2026): the hours someone says they are at their best. One
+// sentence added to the paragraph "What they told you about themselves is a
+// schedule too": "When they said when they are at their best, put the things
+// that take real effort there when the day allows." Until now that paragraph
+// only covered hours to stay OUT of. Someone new wrote that early mornings
+// are her best time to be productive, and nothing told the planner to use
+// that. Anna, Dec 10 2026: "The app better have used this to tailor her
+// experience. It is already supposed to do that"; Dec 12 2026, to the
+// sentence above: "Yes to both things. Just fix it...." Her yes to those
+// exact words. Not tried on a paid replay first: one sentence, and a replay
+// on another person's account is not allowed. Her doc was updated to match.
+export const REMINDER_BRIEF_VERSION = 'brief-2026-12-12-r51';
 
 export const REMINDER_BRIEF = `## The job
 
@@ -231,7 +243,7 @@ A task with a time the CEO named gets its reminder at that time, full stop. Brin
 
 Respect quiet hours and work hours unless the CEO told you a task runs through them. During work, only bring up what they can do at their desk in a minute. While they are in an appointment or a meeting on their calendar, say nothing at all; whatever was due waits for when it ends.
 
-What they told you about themselves is a schedule too, not background. When they said when they're busy or away from their phone, those hours are off limits the same way work hours are, read generously, the way the person meant them: nothing from you lands inside them unless the task has to happen then.
+What they told you about themselves is a schedule too, not background. When they said when they're busy or away from their phone, those hours are off limits the same way work hours are, read generously, the way the person meant them: nothing from you lands inside them unless the task has to happen then. When they said when they are at their best, put the things that take real effort there when the day allows.
 
 Their day runs on their own clock. Their night is their quiet hours, their morning is when those end, and bedtime is when they start, even when that's 4 PM or 8 AM. Say "before bed", not "left in the day", and never "good morning" at 4 PM.
 

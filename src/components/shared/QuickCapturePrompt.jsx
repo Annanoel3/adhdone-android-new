@@ -1560,10 +1560,11 @@ const hhmmLabel = (hhmm) => {
 // it also looks for hours they said they are up and want to use ("early
 // mornings are my best time" with quiet hours until 8 AM); before, it only
 // asked whether quiet hours covered their sleep. An answer saved before that
-// is asked for again once. One they already answered here, or that moved
-// their hours, stands.
+// is asked for again once. One they answered here for these same words and
+// hours (answered_key === key), or that moved their hours, stands; an answer
+// here for other words settles nothing (Dec 12 2026).
 const FIT_VERSION = 2;
-const fitSettled = (f) => !!f && (f.v === FIT_VERSION || !!f.answered_key || !!f.applied);
+const fitSettled = (f) => !!f && (f.v === FIT_VERSION || f.answered_key === f.key || !!f.applied);
 // The same as fitKey in base44/functions/checkQuietHoursFit: change both
 // together.
 const fitKey = (u) => JSON.stringify([

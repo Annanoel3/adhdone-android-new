@@ -3,6 +3,27 @@
 // Do this person's quiet hours cover the hours they sleep, and leave open the
 // hours they said they want to use?
 //
+// Dec 12 2026, two things (Anna: "Yes to both things. Just fix it....", and
+// "Also, theres this too" with the owner alert below).
+// THEIR OWN TIMES. The judge is also shown the clock times they put on their
+// own tasks inside their quiet hours (ownTimes). An early riser who named no
+// hour gets quiet hours ending at the time she really starts (a daily 5:30 AM
+// task: 5:30), not at a guessed 6 AM. A time alone moves nothing; it only
+// sets the hour for someone who plainly said they want those hours.
+// HOURS THEY SET THEMSELVES ARE THEIR ANSWER. The owner alert "quiet hours
+// may miss their sleep" came for someone who set 3 AM to 10 AM herself, had
+// kept them in the popup once, and then changed two words about her work
+// (now 2 PM to 11 PM): the model guessed she sleeps right after work and the
+// app was about to ask her again, with midnight to 10 AM filled in. Oct 19
+// 2026 had the same person and the same rule: nobody is asked on a guess. The
+// judge is now told whether the hours are the starting ones or their own,
+// and that quiet hours don't have to start when work ends: their own hours
+// don't fit only when their words or work hours put them at work or plainly
+// awake during a good part of them, or they said outright they sleep at
+// other times. And an answer to the popup settles a judgment only for the
+// same words and hours (answered_key === key), so one made under the old
+// question for new words is made again instead of being asked from.
+//
 // Dec 10 2026: THE HOURS THEY WANT TO USE. Until now the only question was
 // whether quiet hours covered their sleep. Someone new wrote that she is very
 // much a morning person and that early mornings are her best time to get
@@ -51,6 +72,7 @@ import OpenAI from 'npm:openai';
 import { lean } from '../../shared/aiCost.ts';
 import { secrets } from 'base44:runtime';
 import { aiServe } from '../../shared/aiPerson.ts';
+import { parseHHMM, userTimeZone, localMinutesOfDay } from '../../shared/quietHours.ts';
 
 // What the check looks for. 2 (Dec 10 2026): also hours they said they are up
 // and want to use. The same number as FIT_VERSION in
@@ -95,18 +117,71 @@ async function workLines(base44: any, u: any): Promise<string[]> {
     .map((d: any) => `${DAYS[Number(d.day)] || 'A day'}: ${clock(d.arrive_by)}${isHhmm(d.ends_at) ? ` to ${clock(d.ends_at)}` : ''}`);
 }
 
-async function judge(aboutMe: string, quietLine: string, work: string[]) {
+// The hours every account starts with, never changed by them.
+const startingHours = (u: any) => u?.quiet_hours_enabled !== false
+  && (u?.quiet_hours_start || '22:00') === '22:00' && (u?.quiet_hours_end || '08:00') === '08:00';
+
+// The clock times they put on their own tasks (time_stated: they said or
+// picked that time) that fall inside their quiet hours, in words for the
+// judge: "5:30 AM: a task that repeats daily", "6:27 AM: one task". Tasks they
+// made in the app in the last 60 days, whatever their state; not calendar
+// imports, steps or birthdays. Read only when they wrote something about
+// themselves: a time alone moves nothing (the prompt says so).
+async function ownTimes(base44: any, u: any): Promise<string[]> {
+  if (!u?.email || u?.quiet_hours_enabled === false) return [];
+  const start = parseHHMM(isHhmm(u?.quiet_hours_start) ? u.quiet_hours_start : '22:00');
+  const end = parseHHMM(isHhmm(u?.quiet_hours_end) ? u.quiet_hours_end : '08:00');
+  const inside = (min: number) => (start <= end ? min >= start && min < end : min >= start || min < end);
+  const ms = (v: any) => {
+    const s = String(v || '');
+    return s ? Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`) : NaN;
+  };
+  const tz = userTimeZone(u);
+  const since = Date.now() - 60 * 24 * 60 * 60 * 1000;
+  const rows = await base44.asServiceRole.entities.Task
+    .filter({ created_by: u.email, time_stated: true }, '-created_date', 100)
+    .catch(() => []);
+  const seen = new Map<number, { n: number; repeats: Set<string> }>();
+  for (const t of rows || []) {
+    if (!t || t.parent_task_id || t.google_event_id || t.birthday_person || t.classification === 'birthday') continue;
+    const made = ms(t.created_date);
+    if (Number.isFinite(made) && made < since) continue;
+    let min = NaN;
+    if (isHhmm(t.anchor_time)) min = parseHHMM(t.anchor_time);
+    else if (Number.isFinite(ms(t.event_time))) min = localMinutesOfDay(new Date(ms(t.event_time)), tz);
+    if (!Number.isFinite(min) || !inside(min)) continue;
+    const at = seen.get(min) || { n: 0, repeats: new Set<string>() };
+    at.n++;
+    if (t.recurrence_pattern && t.recurrence_pattern !== 'none') at.repeats.add(String(t.recurrence_pattern).replace(/_/g, ' '));
+    seen.set(min, at);
+  }
+  return [...seen.entries()].sort((a, b) => a[0] - b[0]).slice(0, 8).map(([min, at]) => {
+    const hhmm = `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    const what = at.repeats.size ? `a task that repeats ${[...at.repeats].join(' / ')}` : at.n === 1 ? 'one task' : `${at.n} tasks`;
+    return `${clock(hhmm)}: ${what}`;
+  });
+}
+
+// own: whether these are hours they set themselves, and the clock times they
+// put on their own tasks that fall inside them (ownTimes).
+async function judge(aboutMe: string, quietLine: string, work: string[], own: { theirs: boolean; times: string[] } = { theirs: false, times: [] }) {
   const prompt = `ADHDone is a reminder app for people with ADHD. Its quiet hours are the hours it stays silent: no reminders and no alarms. Outside them its reminders can come at any time, and for many people they ring as full-screen alarms.
 
 This person's quiet hours: ${quietLine}
+${own.theirs ? 'They set these hours themselves.' : 'These are the hours every account starts with; they have not changed them.'}
 What they told the app about themselves, in their own words: ${aboutMe ? `"${aboutMe}"` : 'nothing'}
 Their work hours: ${work.length ? `\n${work.map((l) => `- ${l}`).join('\n')}` : 'none saved'}
+Clock times they put on their own tasks that fall inside these quiet hours: ${own.times.length ? `\n${own.times.map((l) => `- ${l}`).join('\n')}` : 'none'}
 
 Do these quiet hours fit the hours this person most likely sleeps? Judge it the way a thoughtful person would, from what they said and their work hours together. Someone who works nights or overnight shifts, or who otherwise sleeps during the day, usually doesn't fit quiet hours of 10 PM to 8 AM: the app then stays silent while they're awake and rings while they sleep. An ordinary daytime schedule fits. When nothing they said or saved tells you anything about when they work or sleep, it fits: never guess at a problem.
 
+Quiet hours don't have to start when work ends. People stay up after work, and how long is theirs to decide: someone who works until 11 PM and keeps quiet hours of 3 AM to 10 AM fits. Hours they set themselves are their own answer to when they sleep. Those don't fit only when what they said or their work hours put them at work, or plainly awake, during a good part of those hours, or when they said outright that they sleep at other times.
+
 Quiet hours can also be wrong the other way: they can cover hours this person told you they are up and want to use. Someone who says they get up early, or that early mornings are when they get the most done, doesn't fit quiet hours that run until 8 AM: the app stays silent through the hours they called their best. Someone who says they do their best work late at night doesn't fit quiet hours that start at 10 PM. This counts only when they said it plainly. Liking mornings, or calling themselves a morning person or a night owl and nothing more, says nothing about which hours they want to use: that fits.
 
-If it doesn't fit, and what they said or their work hours make it reasonably clear which hours are wrong, suggest quiet hours that would fit. For sleep at other hours (for example, the stretch after a night shift ends), suggest hours that cover it. For hours they are up and want to use, keep the rest of their quiet hours as they are and move only the end that is wrong: to the hour they named, or, when they named none, 6:00 AM for early mornings and midnight for late nights. Otherwise leave the suggestion empty.
+The clock times they put on their own tasks show when they are really up, and nothing more. They never make quiet hours wrong by themselves: one early flight is not a morning person, and a time alone changes nothing. They count only once the person has plainly said they want to use those hours.
+
+If it doesn't fit, and what they said or their work hours make it reasonably clear which hours are wrong, suggest quiet hours that would fit. For sleep at other hours (for example, the stretch after a night shift ends), suggest hours that cover it. For hours they are up and want to use, keep the rest of their quiet hours as they are and move only the end that is wrong. Move it to the hour they named. When they named none, go by the clock times on their own tasks: their usual time there (one that repeats, or that several tasks share; ignore a one-off far from the rest), though never later than 6:00 AM for early mornings and never earlier than midnight for late nights. With no such time, 6:00 AM for early mornings and midnight for late nights. Otherwise leave the suggestion empty.
 
 Separately: from what they said, do they have a job, shifts, classes or another commitment with regular hours, the kind of hours they could enter as a work schedule? Someone who mentions a job they go to or work from, shift work or school counts. Occasional gigs, chores, hobbies, caring for family at home, being retired, or saying nothing about it do not. Judge what they actually said; never guess.
 
@@ -147,7 +222,11 @@ async function aiHandledRequest(req: Request) {
     // Self-test (owner only): judge a made-up about-you text against the
     // starting quiet hours and no work hours; nothing is read or saved.
     if (me.role === 'admin' && typeof body?.tryAbout === 'string') {
-      const v = await judge(body.tryAbout.trim(), '10:00 PM to 8:00 AM', []);
+      // Optional: tryQuiet ("3:00 AM to 10:00 AM", hours they set themselves),
+      // tryWork and tryTimes (lines worded as workLines and ownTimes word them).
+      const tryQuiet = typeof body?.tryQuiet === 'string' && body.tryQuiet.trim() ? body.tryQuiet.trim() : '';
+      const lines = (x: any) => (Array.isArray(x) ? x.map((l: any) => String(l).slice(0, 80)).slice(0, 8) : []);
+      const v = await judge(body.tryAbout.trim(), tryQuiet || '10:00 PM to 8:00 AM', lines(body?.tryWork), { theirs: !!tryQuiet, times: lines(body?.tryTimes) });
       return Response.json({ ...v, offer_work_hours: offerWorkHours(v, []) });
     }
 
@@ -160,9 +239,11 @@ async function aiHandledRequest(req: Request) {
     const key = fitKey(user);
     const prev = user.quiet_hours_fit;
     // An answer from before FIT_VERSION is asked for again once, unless they
-    // already answered the popup or had their hours moved: those stand.
+    // answered the popup for these same words and hours, or had their hours
+    // moved: those stand. An answer to the popup for OTHER words settles
+    // nothing (Dec 12 2026; the note at the top).
     const settled = !!prev && prev.key === key && typeof prev.fits === 'boolean'
-      && (prev.v === FIT_VERSION || !!prev.answered_key || !!prev.applied);
+      && (prev.v === FIT_VERSION || prev.answered_key === prev.key || !!prev.applied);
     if (!previewEmail && settled) return Response.json(prev);
 
     const aboutMe = String(user.about_me || '').trim();
@@ -170,9 +251,13 @@ async function aiHandledRequest(req: Request) {
     const quietLine = user.quiet_hours_enabled === false
       ? 'turned off, so reminders can come at any hour'
       : `${clock(isHhmm(user.quiet_hours_start) ? user.quiet_hours_start : '22:00')} to ${clock(isHhmm(user.quiet_hours_end) ? user.quiet_hours_end : '08:00')}`;
+    const own = {
+      theirs: !startingHours(user),
+      times: aboutMe ? await ownTimes(base44, user) : [],
+    };
     const verdict = !aboutMe && work.length === 0
       ? { fits: true, why: '', start: null, end: null, hasSetHours: false }
-      : await judge(aboutMe, quietLine, work);
+      : await judge(aboutMe, quietLine, work, own);
     const offer_work_hours = offerWorkHours(verdict, work);
 
     // Still the starting hours, and a clear answer about when they sleep: use it.
@@ -194,7 +279,7 @@ async function aiHandledRequest(req: Request) {
         answered_key: null,
         offer_work_hours,
       };
-      if (previewEmail) return Response.json({ ...appliedFit, wouldApply: true, quietLine, aboutMe, work });
+      if (previewEmail) return Response.json({ ...appliedFit, wouldApply: true, quietLine, aboutMe, work, times: own.times });
       await base44.asServiceRole.entities.User.update(user.id, {
         quiet_hours_enabled: true,
         quiet_hours_start: verdict.start,
@@ -232,7 +317,7 @@ async function aiHandledRequest(req: Request) {
       offer_work_hours,
     };
     if (!previewEmail) await base44.asServiceRole.entities.User.update(user.id, { quiet_hours_fit: fit });
-    return Response.json(previewEmail ? { ...fit, quietLine, aboutMe, work } : fit);
+    return Response.json(previewEmail ? { ...fit, quietLine, aboutMe, work, times: own.times } : fit);
   } catch (error) {
     console.error('[checkQuietHoursFit] Error:', error);
     return Response.json({ error: String((error as any)?.message || error) }, { status: 500 });
