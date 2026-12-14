@@ -20,12 +20,22 @@
 // time, or anything wrong with it, and the table's own length is used, exactly
 // as before.
 //
+// Dec 14 2026 (LATER BREAKS DOUBLE, shared/laterDouble.ts has her words): the
+// day's second "not now" on a task, and every one after it, is at least double
+// the one before it. The model is told how long the last one was and the least
+// this one can be; cancelTaskNotifications holds it to that whatever it
+// answers. The instructions also say outright what she said the judging
+// means: a clock time they set, most of all one that repeats, comes back
+// soon; a day with no time can rest longer, unless the words sound like they
+// meant to do it right away.
+//
 // The break is only how long the task is left alone at the very least. When
 // it ends, Smart Reminders still picks the moment (cronSmartTaskNudge), and a
 // reminder at a time they set rings at that time either way.
 
 import OpenAI from 'npm:openai';
 import { lean } from './aiCost.ts';
+import { doubledFloor } from './laterDouble.ts';
 
 export const BREAK_MIN_MINUTES = 20;
 
@@ -34,9 +44,11 @@ export function breakPrompt(): string {
 
 When the quiet stretch ends, the app still picks a good moment to bring the task back, so this is not the time of the next reminder. It is only how long the task must be left alone at the very least.
 
-Judge it the way a good personal assistant would: from what the task actually is, the words they typed, its priority and its date, the time of day and how much of their day is left, and how many times they have already said not now to it today. Use judgment, not keywords. Some things should not be left long: something that has to happen today, something with a time on it, something another person or their health depends on. Most things can wait a few hours. Each further not now on the same day means the last gap was too short, so give more room than the time before.
+Judge it the way a good personal assistant would: from what the task actually is, the words they typed, its priority and its date, the time of day and how much of their day is left, and how many times they have already said not now to it today. Use judgment, not keywords. Some things should not be left long: something they gave a clock time, most of all one that repeats at that time (they chose that time, so it comes back soon); something another person or their health depends on; anything whose words sound like they meant to do it right away; and something that has to happen today once the day is running short. Something set for a day with no time on it can otherwise rest longer, and so can most things with no date: a few hours.
 
-Pressing Later has to actually buy a break: never under ${BREAK_MIN_MINUTES} minutes. Never longer than the limit you are given.
+Each further not now on the same day means the last gap was too short. From the second one on you are told how long the stretch before it was, and the new one is at least double that. Double is the usual answer; go past it only when what the task is calls for more room than that. The app raises an answer under double to double.
+
+Pressing Later has to actually buy a break: never under ${BREAK_MIN_MINUTES} minutes. Never longer than the limit you are given: when double the last stretch is more than the limit, the limit is the answer.
 
 Answer with JSON only: {"minutes": <whole minutes, from ${BREAK_MIN_MINUTES} up to the limit>, "why": "<one short plain sentence>"}`;
 }
@@ -76,6 +88,9 @@ export interface BreakAsk {
   localMin: number;
   // Seconds from the reminder going out to the press, when known.
   answeredSecs?: number | null;
+  // LATER BREAKS DOUBLE (shared/laterDouble.ts): the quiet stretch before this
+  // one today, in minutes, when this one has to be at least double it.
+  prevMinutes?: number | null;
 }
 
 export function breakFacts(task: any, owner: any, o: BreakAsk): string {
@@ -114,6 +129,8 @@ export function breakFacts(task: any, owner: any, o: BreakAsk): string {
     lines.push(`They pressed it about ${s} second${s === 1 ? '' : 's'} after the reminder came up.`);
   }
   lines.push(`This is not now number ${o.level} for this task today.`);
+  const floor = doubledFloor(Number(o.prevMinutes), o.limitMinutes);
+  if (floor !== null) lines.push(`Its last quiet stretch today was ${Math.round(Number(o.prevMinutes))} minutes, so this one is at least ${floor}.`);
   lines.push(`The limit: ${Math.round(o.limitMinutes)} minutes (${span(o.limitMinutes)}).`);
   const about = String(owner?.about_me || '').trim();
   if (about) lines.push(`What they told the app about their life: "${about.slice(0, 400)}"`);

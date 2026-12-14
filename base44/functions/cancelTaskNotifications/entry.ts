@@ -1,3 +1,4 @@
+// Dec 14 2026: LATER BREAKS DOUBLE (shared/laterDouble.ts has the why and her words). The day's first break on a task is judged as before; each "not now" after it that day is at least double the one before it (30 minutes, 1 hour, 2 hours, 4 hours), with her table still the limit. The judge is still asked each time and is told how long the last one was; no answer from it now means double, not the table. A RIGHT THEN come-back is not counted, and a snooze pressed again in the same run keeps its length. Mode break_preview takes prev (pretend the last break was that many minutes).
 // Dec 10 2026: REPEAT DONE (mode repeat_done; src/lib/repeatDone.js has the why, shared/nextCopy.ts makes the copy). Done on a reminder or on the phone's alarm now sends this request in the same instant as the Done itself, and the next copy of a repeating task is made here, under the person's own sign-in, whatever happens to the app afterwards. Until now the copy was a second request the app sent once Done had saved, and when Android froze the app in between, the repeat ended (Nov 6, Nov 14, Dec 10 2026; Anna: "Why does this keep happening").
 // Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close. Afternoon, asked "an alarm at a set time that rings out or is closed with Home/Back: follow the same 5 then 10?", Anna: "The answer to your question is yes." So the alarm_choice report of a ring-out (ignored) or a Home / Back (closed) on such a task books its come-back too (phoneReport, afterMissed): 5 minutes after it stopped, then 10; no break. right_then_preview takes as_of and shows missed_now_brings_it_back.
 // Nov 27 2026 (midday): FRESH PUSH ADDRESS. When a notification to a phone has been refused by Google's push service since that phone's last 12-hour check, the answer to its next check carries fresh_push_address: true, and the Android build after 49 throws its push address away and gets a new one (PushHealthWorker); builds before ignore the word. The check also keeps an 8-character one-way tag of the address before and after (never the address), so a phone that keeps handing over a refused address can be seen.
@@ -38,6 +39,7 @@ import { ledgerCancel } from '../../shared/sendLedger.ts';
 import { userTimeZone, resolveQuietHours, localMinutesOfDay, isInQuietHours } from '../../shared/quietHours.ts';
 import { AWAY_CEILING_AFTER_MS } from '../../shared/awayCeiling.ts';
 import { judgeBreakMinutes, BREAK_MIN_MINUTES } from '../../shared/notNowBreak.ts';
+import { lastBreakMinutes, grownMinutes } from '../../shared/laterDouble.ts';
 import { alarmScreenFor } from '../../shared/alarmScreen.ts';
 import { pushPhoneAlarms, phoneAlarmsFor, taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
 import { leftOut, ownTimeNear, chainAt, afterLater, afterMissed, rightThenAnswer, judgeDue, rightThenFacts, RIGHT_THEN_KIND } from '../../shared/rightThen.ts';
@@ -170,15 +172,20 @@ function tableUntil(task: any, timeZone: string, startMs: number, owner: any, le
 
 // JUDGED LENGTH (Anna, Nov 16 2026; shared/notNowBreak.ts). The table is the
 // limit, not the length: the model reads what the task is and may make this
-// break shorter than the table, never longer and never under 20 minutes. A
-// second or third "not now" the same day is never shorter than the one before
-// it (when that one's length is still on the task). Null = no answer in time,
-// a tap that reached us long after it was made, or nothing to shorten: the
-// table's own length is used, exactly as before this existed.
+// break shorter than the table, never longer and never under 20 minutes.
+// LATER BREAKS DOUBLE (Anna, Dec 14 2026; shared/laterDouble.ts): a second,
+// third or fourth "not now" the same day is at least double the one before it
+// (when that one's length is on the task), whatever the model answers, and
+// also when it gives no answer in time. grow false (a snooze pressed again in
+// the same run): only never shorter than before. pretendPrev: the owner
+// preview's stand-in for the last length. Null = a first "not now" with no
+// answer in time, a tap that reached us long after it was made, or nothing to
+// shorten: the table's own length is used, exactly as before this existed.
 async function judgedBreak(
   base44: any, task: any, owner: any, timeZone: string, startMs: number, nowMs: number,
   level: number, day: string, how: 'later' | 'snooze', tapMs: number,
-): Promise<{ minutes: number; why: string } | null> {
+  grow = true, pretendPrev: number | null = null,
+): Promise<{ minutes: number; why: string; model: number | null; prev: number | null } | null> {
   try {
     if (!owner || task?.status !== 'active') return null;
     if (nowMs - tapMs > 10 * 60 * 1000) return null;
@@ -197,18 +204,27 @@ async function judgedBreak(
       }
       if (Number.isFinite(best)) answeredSecs = Math.max(0, (tapMs - best) / 1000);
     }
+    // LATER BREAKS DOUBLE: the break before this one today, when there was one.
+    const prev = pretendPrev !== null ? pretendPrev : lastBreakMinutes(task, day);
+    const known = Number.isFinite(prev) && prev > 0;
     const judged = await judgeBreakMinutes(task, owner, {
       nowMs, timeZone, level, how, limitMinutes,
       quietStartMin: q.enabled ? q.startMin : 0,
       quietEndMin: q.enabled ? q.endMin : 0,
       localMin: localMinutesOfDay(new Date(nowMs), timeZone),
       answeredSecs,
+      prevMinutes: grow && known ? prev : null,
     });
-    if (!judged) return null;
-    // Never shorter than the break before it today.
-    const prev = task?.not_now_day === day ? Number(task?.last_alarm_choice?.break_minutes) : NaN;
-    const minutes = Math.min(Math.round(limitMinutes), Number.isFinite(prev) && prev > judged.minutes ? Math.round(prev) : judged.minutes);
-    return { minutes, why: judged.why };
+    // At least double the break before it (grow), never past the table.
+    const minutes = grownMinutes(judged ? judged.minutes : null, prev, limitMinutes, grow);
+    if (minutes === null) return null;
+    const last = known ? Math.round(prev) : null;
+    const why = !judged
+      ? `No judged length in time: double the ${last}-minute break before it.`
+      : (minutes > judged.minutes
+        ? `${judged.why} (Made ${minutes} minutes: ${grow ? 'at least double' : 'no shorter than'} the ${last}-minute break before it.)`
+        : judged.why);
+    return { minutes, why: why.slice(0, 300), model: judged ? judged.minutes : null, prev: last };
   } catch (e) {
     console.error('[cancelTaskNotifications] break length not judged, the table stands:', (e as any)?.message || e);
     return null;
@@ -420,7 +436,8 @@ async function snoozeBreak(base44: any, task: any, saved: any, owner: any, timeZ
   const sameRun = Number.isFinite(prevSnoozeMs) && prevSnoozeMs <= atMs + 2 * 60 * 1000 && prevSnoozeMs >= atMs - 30 * 60 * 1000;
   const notNow = notNowLevel(task, timeZone, atMs);
   const level = sameRun && notNow.level > 1 ? notNow.level - 1 : notNow.level;
-  const judged = await judgedBreak(base44, task, owner, timeZone, backMs, nowMs, level, notNow.day, 'snooze', atMs);
+  // A snooze pressed again in the same run is the same "not now": it keeps its length, it does not double itself.
+  const judged = await judgedBreak(base44, task, owner, timeZone, backMs, nowMs, level, notNow.day, 'snooze', atMs, !sameRun);
   const breakUntil = notNowUntil(task, timeZone, backMs, owner, level, judged ? judged.minutes : null);
   const extra: any = { not_now_day: notNow.day, not_now_count: level };
   // JUDGED LENGTH: kept on the snooze's own record, for the next "not now".
@@ -1054,7 +1071,9 @@ Deno.serve(aiServe(async (req) => {
     // Owner check of JUDGED LENGTH ({ taskId, mode: 'break_preview' }, admin
     // only): what a Later pressed on this task right now would get, and what
     // the table alone would have given. Nothing is changed, booked or
-    // cancelled. level: pretend it is the 2nd or 3rd "not now" today.
+    // cancelled. level: pretend it is the 2nd or 3rd "not now" today. prev:
+    // pretend the break before it today was that many minutes (LATER BREAKS
+    // DOUBLE); without it, the task's own last break today is used.
     if (body?.mode === 'break_preview') {
       if (isInternal || me?.role !== 'admin') return Response.json({ success: false, error: 'Not allowed' }, { status: 403 });
       const nowMs = Date.now();
@@ -1063,7 +1082,8 @@ Deno.serve(aiServe(async (req) => {
       const timeZone = userTimeZone(owner);
       const notNow = notNowLevel(task, timeZone, nowMs);
       const level = Number.isFinite(Number(body?.level)) && Number(body.level) >= 1 ? Math.floor(Number(body.level)) : notNow.level;
-      const judged = await judgedBreak(base44, task, owner, timeZone, nowMs, nowMs, level, notNow.day, 'later', nowMs);
+      const pretend = Number(body?.prev);
+      const judged = await judgedBreak(base44, task, owner, timeZone, nowMs, nowMs, level, notNow.day, 'later', nowMs, true, Number.isFinite(pretend) && pretend > 0 ? pretend : null);
       const minutesTo = (ms: number) => Math.round((ms - nowMs) / 60000);
       return Response.json({
         success: true,
@@ -1072,6 +1092,8 @@ Deno.serve(aiServe(async (req) => {
         priority: task.urgency || 'medium',
         table_minutes: minutesTo(notNowUntil(task, timeZone, nowMs, owner, level)),
         judged_minutes: judged ? judged.minutes : null,
+        model_minutes: judged ? judged.model : null,
+        prev_minutes: judged ? judged.prev : null,
         why: judged ? judged.why : null,
         break_minutes: minutesTo(notNowUntil(task, timeZone, nowMs, owner, level, judged ? judged.minutes : null)),
         note: 'Preview only: nothing was changed.',
