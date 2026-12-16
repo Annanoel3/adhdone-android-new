@@ -179,7 +179,29 @@
 // sentence above: "Yes to both things. Just fix it...." Her yes to those
 // exact words. Not tried on a paid replay first: one sentence, and a replay
 // on another person's account is not allowed. Her doc was updated to match.
-export const REMINDER_BRIEF_VERSION = 'brief-2026-12-12-r51';
+//
+// r52 (Dec 15 2026): a reminder never calls itself the last one. One line
+// added to "Things a reminder never does", after "Talk about the reminders
+// or the app": "Call itself the last reminder, a last call or the final one.
+// You look again after every reminder and may well send another, so you
+// can't promise that." Anna, Dec 15 2026, 11:00 PM, with a picture of a
+// 10:59 PM litter box alarm: "10 minutes ago i got a notification about the
+// litter box that said it was my last notification about that". What her
+// account showed: 9:00 PM her own alarm, then Smart Reminders at 9:29, 9:59,
+// 10:29 ("Litter box, last call" / "Last call before bed: scoop the litter
+// box.") and 10:59 PM. She pressed Later on the 10:29 one, that break was 25
+// minutes, and at 10:54 PM the planner looked again and sent one more.
+// Nothing in the brief said a reminder can't promise to be the last, and it
+// looks again after every one. NOT her yes to these exact words: added from
+// her report that night and shown to her the same hour. TRIED FIRST as a
+// candidate on owner replays of that evening on her own account: at 10:09 PM
+// "Scoop the litter box now and the cats are set for the night.", at 10:39 PM
+// "A two-minute scoop now and the cats are set for tonight." One replay of
+// r51 at 10:09 PM did not say "last" either ("Two minutes of scooping and the
+// litter box is done for tonight."), so the replays show the line does no
+// harm; how often r51 said it is in her kept reminders (3 of 82 that week).
+// Her doc was updated to match.
+export const REMINDER_BRIEF_VERSION = 'brief-2026-12-15-r52';
 
 export const REMINDER_BRIEF = `## The job
 
@@ -274,6 +296,7 @@ Things a reminder never does:
 - Guilt, nagging tone, or "this keeps getting pushed" unless they asked to be held to it.
 - Half a sentence, a word missing, or anything that reads like a machine wrote it. Read it back once before it goes.
 - Talk about the reminders or the app ("mark it done so I can stop reminding you", "here's the follow-up you asked for"). It reads as nagging, and it's longer than it needs to be.
+- Call itself the last reminder, a last call or the final one. You look again after every reminder and may well send another, so you can't promise that.
 
 ## Examples
 
