@@ -123,6 +123,22 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
+        // Back from the sign-in sheet (NotifyBridge.openSignIn): the page
+        // adhdone.space/app-sign-in sends the person here with an
+        // adhdone://signin link once they have signed in. Android has already
+        // closed the sheet (it sat on top of this screen; launchMode
+        // singleTask). The web app is told and fetches the sign-in itself;
+        // nothing in the link is trusted or acted on here.
+        Uri back = intent.getData();
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && back != null
+                && "adhdone".equalsIgnoreCase(back.getScheme())) {
+            Log.d(TAG, "handleIncomingIntent: back from the sign-in sheet");
+            NotifyBridge.deliverSignInReturn(back.toString());
+            // Not redelivered if the activity is recreated.
+            intent.setData(null);
+            return;
+        }
+
         // "Done" on a reminder notification: that notification goes away now
         // (the task's page, opened below, finishes the task).
         int cancelId = intent.getIntExtra(TaskActions.EXTRA_CANCEL_NOTIFICATION, 0);
