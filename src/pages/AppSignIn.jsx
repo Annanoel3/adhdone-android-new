@@ -10,8 +10,21 @@ import {
   BROWSER_SIDE_KEY, HANDOFF_ID, HANDOFF_KEY, HANDOFF_PROVIDERS, WAIT_MS, leaveSignInForApp,
 } from "@/lib/browserSignIn";
 
-// THE BROWSER'S HALF OF SIGNING IN TO THE PHONE APP (Dec 17 2026, TEMPORARY;
+// THE BROWSER'S HALF OF SIGNING IN TO THE PHONE APP (Dec 17 2026;
 // src/lib/browserSignIn.js and base44/functions/signInHandoff have the story).
+//
+// BUILD 52 ON (the sheet). The app opens this page in a browser sheet on top
+// of itself and says so in two ways: r=1 in the address (it can be sent back
+// to), and the sheet's own word that this app opened it (document.referrer,
+// "android-app://" and the app's package: a link somebody was sent can never
+// carry that). Opened that way, the button is skipped: the person goes
+// straight on to Google or Facebook. And once the sign-in is left for the
+// app, this page sends them back into it (an adhdone://signin link that only
+// the ADHDone app on this phone takes; nothing about the sign-in is in it),
+// which closes the sheet. Chrome follows that link by itself when the person
+// tapped something in the last few seconds (they just picked their account);
+// when it doesn't, the "Back to ADHDone" button is there, and so is closing
+// the sheet: the app signs in either way.
 //
 // The Android app opens this page in the phone's own browser when someone
 // taps Continue with Google (or Facebook), because Google no longer lets
@@ -34,6 +47,21 @@ const drop = () => { try { sessionStorage.removeItem(BROWSER_SIDE_KEY); } catch 
 // The end of a sign-in, enough to tell a new one from the one this browser already had.
 const tail = (t) => (t ? String(t).slice(-24) : "");
 
+const APP_PACKAGE = "co.median.android.odxqpdy";
+// Back into the app. Chrome and the browsers built on it take the first
+// form, which names the one app allowed to open; any other browser gets the
+// plain link.
+const backLink = () => {
+  try {
+    if (/Chrome\//.test(navigator.userAgent)) return `intent://signin/done#Intent;scheme=adhdone;package=${APP_PACKAGE};end`;
+  } catch (e) { /* the plain link */ }
+  return "adhdone://signin/done";
+};
+// The app's own sheet opened this page (see the top of the file).
+const openedByApp = () => {
+  try { return String(document.referrer || "").toLowerCase().startsWith(`android-app://${APP_PACKAGE}`); } catch (e) { return false; }
+};
+
 function fromApp() {
   try {
     const q = new URLSearchParams(window.location.search);
@@ -41,7 +69,7 @@ function fromApp() {
     const id = q.get("id") || "";
     const k = q.get("k") || "";
     if (!HANDOFF_PROVIDERS.includes(p) || !HANDOFF_ID.test(id) || !HANDOFF_KEY.test(k)) return null;
-    return { p, id, k };
+    return { p, id, k, r: q.get("r") === "1" };
   } catch (e) {
     return null;
   }
@@ -51,6 +79,8 @@ export default function AppSignIn() {
   // ask | working | done | failed | late | nothing
   const [state, setState] = useState("working");
   const [provider, setProvider] = useState("google");
+  // The app can be sent back to (build 52 on).
+  const [canReturn, setCanReturn] = useState(false);
 
   useEffect(() => {
     let off = false;
@@ -62,12 +92,22 @@ export default function AppSignIn() {
         keep({ ...sent, at: Date.now(), had: tail(appParams.token) });
         try { window.history.replaceState({}, document.title, "/app-sign-in"); } catch (e) { /* the address just stays long */ }
         setProvider(sent.p);
+        setCanReturn(!!sent.r);
+        // The app's own sheet: straight on to Google or Facebook, no button.
+        // Anything else (the browser app, a link somebody was sent): the
+        // button, so a tap is always asked for.
+        if (sent.r && openedByApp() && kept()?.id === sent.id) {
+          setState("working");
+          base44.auth.loginWithProvider(sent.p, "/app-sign-in");
+          return;
+        }
         setState("ask");
         return;
       }
       const mine = kept();
       if (!mine?.id || !mine?.k) { setState("nothing"); return; }
       setProvider(mine.p || "google");
+      setCanReturn(!!mine.r);
       if (Date.now() - Number(mine.at || 0) > WAIT_MS) { drop(); setState("late"); return; }
       const token = appParams.token;
       // Back here without a new sign-in (they came back from Google's page):
@@ -84,6 +124,11 @@ export default function AppSignIn() {
           try { localStorage.removeItem("base44_access_token"); localStorage.removeItem("token"); } catch (e) { /* it stays signed in */ }
         }
         setState("done");
+        // Build 52 on: back into the app, which closes this sheet. One try;
+        // the button on the "done" screen is the second way.
+        if (mine.r) {
+          try { window.location.href = backLink(); } catch (e) { /* the button */ }
+        }
       } catch (e) {
         if (!off) setState("failed");
       }
@@ -104,6 +149,23 @@ export default function AppSignIn() {
   };
 
   const name = provider === "facebook" ? "Facebook" : "Google";
+  const backButton = (
+    <Button asChild className="w-full h-12 text-sm font-medium mt-6">
+      <a href={backLink()}>Back to ADHDone</a>
+    </Button>
+  );
+
+  if (state === "done" && canReturn) {
+    return (
+      <AuthLayout icon={CheckCircle2} title="You're signed in" subtitle="Taking you back to ADHDone">
+        <div className="text-center">
+          <CheckCircle2 className="w-14 h-14 mx-auto mb-4 text-green-600" aria-hidden="true" />
+          <p className="text-sm text-muted-foreground">If this page is still here, tap the button.</p>
+          {backButton}
+        </div>
+      </AuthLayout>
+    );
+  }
 
   if (state === "done") {
     return (
@@ -149,6 +211,7 @@ export default function AppSignIn() {
         <p className="text-sm text-muted-foreground text-center">
           Go back to the ADHDone app and tap Continue with {name} again.
         </p>
+        {canReturn && backButton}
       </AuthLayout>
     );
   }
@@ -162,6 +225,7 @@ export default function AppSignIn() {
         <p className="text-xs text-muted-foreground text-center mt-4">
           Or go back to the ADHDone app and sign up with your email.
         </p>
+        {canReturn && backButton}
       </AuthLayout>
     );
   }
