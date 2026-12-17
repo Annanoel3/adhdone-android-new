@@ -2115,8 +2115,18 @@ Deno.serve(aiServe(async (req) => {
           if (!t) return 'deleted';
           if (t.status === 'completed') return 'completed';
           if (t.silenced) return 'silenced';
+          // A break that ends within the minute counts as over, the same
+          // grace the check before this one gives ("They tapped Later on this
+          // task's alarm after this nudge was planned"). Without it this look
+          // threw out the very reminder that was timed for the END of a break:
+          // Dec 17 2026, Anna's vitamins. Later at 11:39:36 AM ran to 12:09:36,
+          // the reminder for 12:09 was looked at at 12:09:19 and dropped 17
+          // seconds early (it rang at 12:39 instead); Later at 12:39:25 PM ran
+          // 80 minutes to 1:59:25, the 1:59:19 look dropped that one 6 seconds
+          // early and it was planned again for 2:59. A Later tapped since the
+          // run started still stops the reminder: its break is minutes long.
           const brk = utcMs(t.later_until);
-          if (Number.isFinite(brk) && brk > nowMs) return 'later';
+          if (Number.isFinite(brk) && brk > nowMs + 60 * 1000) return 'later';
           const snz = utcMs(t.snoozed_until);
           if (Number.isFinite(snz) && snz > nowMs && snz < nowMs + DAY_MS) return 'snoozed';
           if (t.status !== 'active') return 'not_active';
