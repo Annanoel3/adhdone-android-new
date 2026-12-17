@@ -32,6 +32,20 @@
                 android:resource="@xml/shortcuts" />
 
             <!--
+              Back from the sign-in sheet (NotifyBridge.openSignIn, build 52 on). The
+              page adhdone.space/app-sign-in sends the person to adhdone://signin when
+              they have signed in with Google or Facebook in the browser sheet; that
+              brings this screen forward and closes the sheet. The link carries
+              nothing about the sign-in (MainActivity.handleIncomingIntent).
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="adhdone" android:host="signin" />
+            </intent-filter>
+
+            <!--
               Shared images used to land here (the WebView uploaded them), which meant a
               shared screenshot opened the app. They now go to CaptureActivity with shared
               text: read into a small JPEG on the spot, queued, and turned into a task by
@@ -271,6 +285,16 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- The sign-in sheet (NotifyBridge.openSignIn): which browser can show one,
+             and which browser is the phone's default. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
