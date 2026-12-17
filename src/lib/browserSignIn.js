@@ -2,8 +2,17 @@ import { appParams } from '@/lib/app-params';
 import { base44 } from '@/api/base44Client';
 import { phonePlatform } from '@/lib/phonePlatform';
 
-// SIGN-IN THROUGH THE PHONE'S BROWSER (Dec 17 2026, TEMPORARY until the build
-// that does this properly).
+// SIGN-IN THROUGH THE PHONE'S BROWSER (Dec 17 2026).
+//
+// TWO WAYS, ONE PATH. Android build 52 on (it has NotifyBridge.openSignIn):
+// the sign-in page opens in a browser SHEET on top of the app (a Custom Tab,
+// the phone's real browser), and when the person has signed in the page
+// sends them straight back into the app, which closes the sheet. Nothing for
+// the person to do but pick their account. Anna: "make the next ... build and
+// get this working the way it's supposed to!!!" Builds 43 to 51 (TEMPORARY,
+// until 52 is on phones): the same page opens in the phone's browser app, and
+// the person comes back to the app themselves. Everything below is shared;
+// "the sheet" marks what only build 52 does.
 //
 // Google stopped letting people sign in inside the app's built-in browser
 // (Anna's phone, Dec 17 2026: "Couldn't sign you in. This browser or app may
@@ -71,6 +80,13 @@ async function call(body, token) {
 const bridge = () => {
   try { return window.Capacitor?.Plugins?.NotifyBridge || null; } catch (e) { return null; }
 };
+// The sheet: only a build that has it (52 on). The plugin lists just the
+// methods that build really has, the same way the update card tells builds
+// apart (QuickCapturePrompt, startAppUpdate).
+const sheet = () => {
+  const b = bridge();
+  return typeof b?.openSignIn === 'function' ? b : null;
+};
 
 // Can this button, on this phone, sign in through the browser?
 export function canBrowserSignIn(provider) {
@@ -78,7 +94,7 @@ export function canBrowserSignIn(provider) {
     return BROWSER_SIGNIN_LIVE
       && !!VIA_BROWSER[provider]
       && phonePlatform() === 'android'
-      && !!bridge()?.openUrl
+      && (!!sheet() || !!bridge()?.openUrl)
       && !!window.crypto?.subtle;
   } catch (e) {
     return false;
@@ -113,14 +129,58 @@ export function cancelBrowserSignIn() {
   tell();
 }
 
-const linkFor = (p) => `${window.location.origin}/app-sign-in?p=${p.provider}&id=${p.id}&k=${p.pub}`;
+// r=1 tells the page this app can be sent back to (build 52 on takes
+// adhdone://signin links). It says nothing about the sign-in.
+const linkFor = (p) => `${window.location.origin}/app-sign-in?p=${p.provider}&id=${p.id}&k=${p.pub}${sheet() ? '&r=1' : ''}`;
+
+// Opens the sign-in page: in the sheet where the build has one, else in the
+// phone's browser app. Says which happened: 'tab' (a sheet over the app) or
+// 'browser' (the browser app; the person comes back on their own).
+async function openPage(p) {
+  const url = linkFor(p);
+  const s = sheet();
+  if (s) {
+    try {
+      const r = await s.openSignIn({ url });
+      return r?.way === 'tab' ? 'tab' : 'browser';
+    } catch (e) {
+      // No sheet after all: the browser app, below.
+    }
+  }
+  await bridge().openUrl({ url });
+  return 'browser';
+}
+
+function keepWay(way) {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
+    if (!p?.id) return;
+    p.way = way;
+    localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+  } catch (e) {
+    // The gate then treats it as the browser app, which always works.
+  }
+}
 
 // Opens the browser again on the same sign-in (they closed it, or it never opened).
 export async function reopenBrowserSignIn() {
   const p = pendingBrowserSignIn();
   if (!p) return false;
-  await bridge().openUrl({ url: linkFor(p) });
+  keepWay(await openPage(p));
+  tell();
   return true;
+}
+
+// The sheet, closed from the app's side: for the moment the app has the
+// sign-in while the sheet is still in front. Nothing happens on a build
+// without it, or when no sheet is open.
+export function closeBrowserSheet() {
+  try {
+    const b = bridge();
+    if (typeof b?.closeSignIn === 'function') Promise.resolve(b.closeSignIn()).catch(() => {});
+  } catch (e) {
+    // The person closes it, or the page sends them back.
+  }
 }
 
 // Starts one: makes the key pair, tells the function, opens the browser.
@@ -134,11 +194,14 @@ export async function startBrowserSignIn(provider, returnTo = '/') {
   const id = Array.from(idBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
   const opened = await call({ action: 'open', id });
   if (!opened.data?.ok) throw new Error('could not start');
-  const p = { id, pub, priv, provider, returnTo, at: Date.now() };
+  // way: how the page is expected to open (the gate words itself by it);
+  // corrected below to how it really did.
+  const p = { id, pub, priv, provider, returnTo, at: Date.now(), way: sheet() ? 'tab' : 'browser' };
   localStorage.setItem(PENDING_KEY, JSON.stringify(p));
   tell();
   try {
-    await bridge().openUrl({ url: linkFor(p) });
+    keepWay(await openPage(p));
+    tell();
   } catch (e) {
     cancelBrowserSignIn();
     throw e;
