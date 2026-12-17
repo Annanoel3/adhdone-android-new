@@ -40,6 +40,16 @@
 // THIS REMOVES rings on purpose (said to her first, RULES.md section 9): with
 // her presses of Dec 13 the vitamins ring 4 times by 4 PM, not 6.
 //
+// WHAT A RING-OUT KEEPS (Dec 17 2026). The length of the day's last quiet
+// stretch was read off the task's last alarm record, and that record is
+// replaced whenever the alarm rings out, is closed or is stopped. Found on her
+// own phone account, Dec 16 2026: daily pills, Later three times (20, 40 and
+// 80 minutes, each double the one before), then the alarm rang out twice, and
+// the fourth Later got 60 minutes: the 80 was no longer on the task, so the
+// judge was asked as if it were the day's first. Now a record that is not a
+// quiet stretch itself carries the day's last one along (carriedBreak), and
+// the next "not now" doubles from it: 160 there, not 60.
+//
 // No imports: docs/smart-reminders/laterDouble.test.ts runs this file as is.
 
 export const LATER_GROWTH = 2;
@@ -58,8 +68,12 @@ export function lastBreakMinutes(task: any, day: string): number {
   if (!task || !day || task.not_now_day !== day) return NaN;
   const c = task.last_alarm_choice;
   if (!c || typeof c !== 'object') return NaN;
+  // The day's last stretch, carried along by a record that is not one itself
+  // (carriedBreak below). NaN when it carries none, or one from another day.
+  const carried = Number(c.last_break_minutes);
+  const older = c.last_break_day === day && Number.isFinite(carried) && carried > 0 ? Math.round(carried) : NaN;
   // A RIGHT THEN come-back is not one of the day's stretches.
-  if (c.right_then) return NaN;
+  if (c.right_then) return older;
   const kept = Number(c.break_minutes);
   if (Number.isFinite(kept) && kept > 0) return Math.round(kept);
   // A Later whose length came from the table (no judged answer was kept):
@@ -68,7 +82,18 @@ export function lastBreakMinutes(task: any, day: string): number {
     const got = (ms(c.until) - ms(c.at)) / 60000;
     if (Number.isFinite(got) && got > 0 && got <= 24 * 60) return Math.round(got);
   }
-  return NaN;
+  return older;
+}
+
+// What a record that is not a quiet stretch itself (the alarm rang out, was
+// closed or stopped, or came back RIGHT THEN) keeps from the one it replaces:
+// the day's last stretch and its day, so the next "not now" still doubles
+// from it. {} when the task had no stretch on its not-now day.
+export function carriedBreak(task: any): { last_break_minutes?: number; last_break_day?: string } {
+  const day = String(task?.not_now_day || '');
+  if (!day) return {};
+  const n = lastBreakMinutes(task, day);
+  return Number.isFinite(n) && n > 0 ? { last_break_minutes: n, last_break_day: day } : {};
 }
 
 // The least this stretch may be because of the one before it, in minutes:

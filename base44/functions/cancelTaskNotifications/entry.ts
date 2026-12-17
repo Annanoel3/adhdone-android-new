@@ -1,3 +1,4 @@
+// Dec 17 2026: LATER BREAKS DOUBLE, the ring-out gap (shared/laterDouble.ts, carriedBreak). The last break's length was read off last_alarm_choice, which a ring-out, a closed alarm or a stopped one replaces; the next Later was then judged as the day's first (her pills, Dec 16 2026: 20, 40, 80, two ring-outs, then 60). Those records now carry the day's last break along (last_break_minutes, last_break_day), so that Later is at least double it.
 // Dec 14 2026: LATER BREAKS DOUBLE (shared/laterDouble.ts has the why and her words). The day's first break on a task is judged as before; each "not now" after it that day is at least double the one before it (30 minutes, 1 hour, 2 hours, 4 hours), with her table still the limit. The judge is still asked each time and is told how long the last one was; no answer from it now means double, not the table. A RIGHT THEN come-back is not counted, and a snooze pressed again in the same run keeps its length. Mode break_preview takes prev (pretend the last break was that many minutes).
 // Dec 10 2026: REPEAT DONE (mode repeat_done; src/lib/repeatDone.js has the why, shared/nextCopy.ts makes the copy). Done on a reminder or on the phone's alarm now sends this request in the same instant as the Done itself, and the next copy of a repeating task is made here, under the person's own sign-in, whatever happens to the app afterwards. Until now the copy was a second request the app sent once Done had saved, and when Android froze the app in between, the repeat ended (Nov 6, Nov 14, Dec 10 2026; Anna: "Why does this keep happening").
 // Nov 30 2026: RIGHT THEN (shared/rightThen.ts, RIGHT_THEN_LIVE). Anna: "if someone says later to a task that they put a certain time on, later probably means like in 5 minutes"; "The first later will ring again in 5 minutes, the second in 10"; and only for a task (never an event) the model has read and judged to be one that has to happen at its time. Later on such a task's reminder at the time they set brings it back in 5 minutes, a second Later in 10, a third gets the usual break (and counts as the day's first). Each come-back is an entry of kind 'right_then' in the task's own reminder list, booked like a reminder they added themselves. A snooze they pick replaces whatever of it was still ahead. mode 'right_then_preview' (admin) shows where a task stands, free. Later that day, Anna: "its possible that a user told someone they would call at 10. If that was the case, 5 min later would be good. Idk if we can tell the difference between a phone call like that and a phone call that can wait an hour": the instructions (rightThenPrompt) now say how to read a phone call. A call to a person at an exact time is right then unless the words show the time is loose; a call to a place that stays open is not, unless a time was arranged or it is about to close. Afternoon, asked "an alarm at a set time that rings out or is closed with Home/Back: follow the same 5 then 10?", Anna: "The answer to your question is yes." So the alarm_choice report of a ring-out (ignored) or a Home / Back (closed) on such a task books its come-back too (phoneReport, afterMissed): 5 minutes after it stopped, then 10; no break. right_then_preview takes as_of and shows missed_now_brings_it_back.
@@ -39,7 +40,7 @@ import { ledgerCancel } from '../../shared/sendLedger.ts';
 import { userTimeZone, resolveQuietHours, localMinutesOfDay, isInQuietHours } from '../../shared/quietHours.ts';
 import { AWAY_CEILING_AFTER_MS } from '../../shared/awayCeiling.ts';
 import { judgeBreakMinutes, BREAK_MIN_MINUTES } from '../../shared/notNowBreak.ts';
-import { lastBreakMinutes, grownMinutes } from '../../shared/laterDouble.ts';
+import { lastBreakMinutes, grownMinutes, carriedBreak } from '../../shared/laterDouble.ts';
 import { alarmScreenFor } from '../../shared/alarmScreen.ts';
 import { pushPhoneAlarms, phoneAlarmsFor, taskRingsAsAlarm } from '../../shared/reminderTitle.ts';
 import { leftOut, ownTimeNear, chainAt, afterLater, afterMissed, rightThenAnswer, judgeDue, rightThenFacts, RIGHT_THEN_KIND } from '../../shared/rightThen.ts';
@@ -403,7 +404,8 @@ async function applyLaterBreak(base44: any, task: any, body: any, _appId: string
     last_alarm_choice: {
       choice: 'later', at: new Date(tapMs).toISOString(), until: new Date(untilMs).toISOString(),
       ...(quick
-        ? { right_then: quick.step + 1, break_minutes: quickMinutes, break_why: `It has to happen at its time, so it comes back in ${quickMinutes} minutes.` }
+        // A come-back is not one of the day's breaks: it carries the day's last one along (carriedBreak, Dec 17 2026).
+        ? { right_then: quick.step + 1, break_minutes: quickMinutes, break_why: `It has to happen at its time, so it comes back in ${quickMinutes} minutes.`, ...carriedBreak(task) }
         // JUDGED LENGTH: what it chose and why, for reading back later.
         : (judged ? { break_minutes: judged.minutes, break_why: judged.why } : {})),
     },
@@ -873,6 +875,9 @@ async function phoneReport(req: Request, body: any): Promise<Response> {
       minutes: choice === 'snooze' ? minutes : null,
       until: choice === 'snooze' && Number.isFinite(untilMs) && untilMs > 0 ? new Date(untilMs).toISOString() : null,
       ...(how ? { how } : {}),
+      // LATER BREAKS DOUBLE: this record replaces the one that held the day's
+      // last break, so it carries that break along (Dec 17 2026).
+      ...carriedBreak(task),
     },
   };
   if (reportId) fields.alarm_report_ids = [...seenIds, reportId].slice(-20);

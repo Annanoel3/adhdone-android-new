@@ -2,7 +2,7 @@
 // (no model call, no network). Run:
 // NO_COLOR=1 deno run docs/smart-reminders/laterDouble.test.ts
 // or: node --experimental-strip-types docs/smart-reminders/laterDouble.test.ts
-import { LATER_GROWTH, lastBreakMinutes, doubledFloor, grownMinutes } from '../../base44/shared/laterDouble.ts';
+import { LATER_GROWTH, lastBreakMinutes, doubledFloor, grownMinutes, carriedBreak } from '../../base44/shared/laterDouble.ts';
 
 let fails = 0;
 let passes = 0;
@@ -112,6 +112,30 @@ eq('no limit: no floor', doubledFloor(30, NaN), null);
 }
 // The table is still the limit even where it steps down (high: 3 hours, then 2).
 eq('high priority, third press after a 3-hour one: the table\'s 2 hours', grownMinutes(30, 180, 120), 120);
+
+// ── Dec 17 2026: a ring-out between two Laters keeps the day's last stretch ──
+const rangOut = { not_now_day: DAY, last_alarm_choice: { choice: 'ignored', at: '2026-03-10T19:40:00.000Z', last_break_minutes: 80, last_break_day: DAY } };
+eq('a ring-out that carried the last stretch: 80', lastBreakMinutes(rangOut, DAY), 80);
+eq('a ring-out that carried one from another day: not known', lastBreakMinutes({ not_now_day: DAY, last_alarm_choice: { choice: 'ignored', last_break_minutes: 80, last_break_day: '2026-03-09' } }, DAY), NaN);
+eq('a closed alarm that carried it', lastBreakMinutes({ not_now_day: DAY, last_alarm_choice: { choice: 'closed', how: 'home', last_break_minutes: 40, last_break_day: DAY } }, DAY), 40);
+eq('a RIGHT THEN come-back that carried the day\'s last stretch: that one, not its own', lastBreakMinutes({ not_now_day: DAY, last_alarm_choice: { choice: 'later', right_then: 1, break_minutes: 5, last_break_minutes: 30, last_break_day: DAY } }, DAY), 30);
+eq('a record\'s own judged length wins over what it carried', lastBreakMinutes({ not_now_day: DAY, last_alarm_choice: { choice: 'snooze', break_minutes: 45, last_break_minutes: 20, last_break_day: DAY } }, DAY), 45);
+eq('carried: from a Later today', carriedBreak({ not_now_day: DAY, last_alarm_choice: { choice: 'later', break_minutes: 80 } }), { last_break_minutes: 80, last_break_day: DAY });
+eq('carried: through a second ring-out in a row', carriedBreak(rangOut), { last_break_minutes: 80, last_break_day: DAY });
+eq('carried: nothing when the task was never put off', carriedBreak({ id: 't', last_alarm_choice: { choice: 'ignored' } }), {});
+eq('carried: nothing from a dismiss with nothing before it', carriedBreak({ not_now_day: DAY, last_alarm_choice: { choice: 'dismiss', at: '2026-03-10T15:00:00.000Z' } }), {});
+eq('carried: yesterday\'s stretch keeps yesterday\'s day', carriedBreak({ not_now_day: '2026-03-09', last_alarm_choice: { choice: 'later', break_minutes: 60 } }), { last_break_minutes: 60, last_break_day: '2026-03-09' });
+// Her pills, Dec 16 2026: Later (20), Later (40), Later (80), the alarm rang
+// out twice, then Later again with the judge saying 60. What the phone report
+// does to the record on each ring-out is the spread below.
+{
+  let task: any = { not_now_day: DAY, last_alarm_choice: { choice: 'later', break_minutes: 80 } };
+  for (let i = 0; i < 2; i++) task = { ...task, last_alarm_choice: { choice: 'ignored', at: '2026-03-10T19:40:00.000Z', ...carriedBreak(task) } };
+  eq('after two ring-outs the last stretch is still 80', lastBreakMinutes(task, DAY), 80);
+  eq('so the fourth Later is 160, not the 60 she got', grownMinutes(60, lastBreakMinutes(task, DAY), MORNING), 160);
+  // The same record the next morning tells nothing: a new day starts over.
+  eq('and the next day it starts over', lastBreakMinutes(task, '2026-03-11'), NaN);
+}
 
 console.log(`${passes} passed, ${fails} failed`);
 if (fails > 0) throw new Error(`${fails} failed`);
