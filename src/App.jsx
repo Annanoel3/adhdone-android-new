@@ -45,6 +45,8 @@ import TryFirst from '@/components/auth/TryFirst';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import ProtectedRoute from '@/components/ProtectedRoute';
+import AppSignIn from '@/pages/AppSignIn';
+import BrowserSignInGate from '@/components/auth/BrowserSignInGate';
 import { LaunchProvider } from '@/context/LaunchContext';
 
 // Sentry loaded via CDN in index.html
@@ -121,6 +123,9 @@ const AuthenticatedApp = () => {
       {/* TRY FIRST (Dec 9 2026): what a new phone sees before any sign-up
           screen. Three cards, kept on the phone (components/auth/TryFirst). */}
       <Route path="/start" element={<TryFirst />} />
+      {/* SIGN-IN THROUGH THE PHONE'S BROWSER (Dec 17 2026, temporary): the page
+          the Android app opens in the phone's browser (src/lib/browserSignIn.js). */}
+      <Route path="/app-sign-in" element={<AppSignIn />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
@@ -159,6 +164,7 @@ function App() {
         <PomodoroProvider>
           <Router>
             <NavigationTracker />
+            <BrowserSignInGate />
             <AuthenticatedApp />
           </Router>
           <Toaster />

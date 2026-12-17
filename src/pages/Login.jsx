@@ -12,6 +12,7 @@ import AppleSignInButton from "@/components/AppleSignIn";
 import { isIPhoneApp } from "@/lib/phonePlatform";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
+import { canBrowserSignIn, startBrowserSignIn } from "@/lib/browserSignIn";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -25,15 +26,25 @@ export default function Login() {
   // SIGN-UP STEPS (src/lib/signupTrack.js): step names only.
   useEffect(() => { signupStep("login_shown"); }, []);
 
-  // THE SIGN-IN BUTTONS, AS THEY WERE BEFORE NOV 29 2026 (put back Dec 17
-  // 2026). Anna: "google and facebook buttons were working for sign in
-  // before"; "All you had to do was keep the sign in page exactly as it was."
-  // In November about 19 of 32 new accounts came in through these buttons;
-  // from the big-buttons change of Nov 29 on, 2 of 18 taps did. So a tap runs
-  // this one call and nothing else: no step is recorded on it.
-  const handleGoogle = () => {
-    base44.auth.loginWithProvider("google", returnTo);
+  // THE SIGN-IN BUTTONS look as they did before Nov 29 2026 (put back Dec 17
+  // 2026; Anna: "All you had to do was keep the sign in page exactly as it
+  // was."). WHAT A TAP DOES changed the same day, at her word ("I guess for
+  // now you can do the temporary fix"): her phone showed Google's own screen,
+  // "Couldn't sign you in. This browser or app may not be secure", so on the
+  // Android app Google and Facebook now sign in through the phone's own
+  // browser and the app signs itself in when the person comes back
+  // (src/lib/browserSignIn.js). TEMPORARY, until the build that does it
+  // properly. Everywhere else (the website, the iPhone app, an Android build
+  // before 43) a tap runs base44.auth.loginWithProvider and nothing else.
+  const signInWith = (provider) => {
+    if (canBrowserSignIn(provider)) {
+      signupStep(provider === "facebook" ? "facebook_tapped" : "google_tapped");
+      startBrowserSignIn(provider, returnTo).catch(() => base44.auth.loginWithProvider(provider, returnTo));
+      return;
+    }
+    base44.auth.loginWithProvider(provider, returnTo);
   };
+  const handleGoogle = () => signInWith("google");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -85,7 +96,7 @@ export default function Login() {
           <Button
             variant="outline"
             className="w-full h-12 text-sm font-medium"
-            onClick={() => base44.auth.loginWithProvider("facebook", returnTo)}
+            onClick={() => signInWith("facebook")}
           >
             <FacebookIcon className="w-5 h-5 mr-2" />
             Continue with Facebook

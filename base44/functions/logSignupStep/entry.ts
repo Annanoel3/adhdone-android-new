@@ -52,6 +52,10 @@ const STEPS = new Set([
   // (src/components/auth/TryFirst.jsx). The card was shown, a first task was
   // typed, a time was picked, one more was added, Done, Skip, "Log in".
   'try_shown', 'try_task', 'try_when', 'try_more', 'try_done', 'try_skipped', 'try_to_login',
+  // SIGN-IN THROUGH THE PHONE'S BROWSER (Dec 17 2026, src/lib/browserSignIn.js):
+  // the app got the sign-in back from the browser, or the wait ended without
+  // one (detail: it ran out, or they chose email).
+  'browser_done', 'browser_left',
 ]);
 
 Deno.serve(async (req) => {
