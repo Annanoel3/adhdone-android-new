@@ -73,9 +73,19 @@ export default function BrowserSignInGate() {
     if (isAuthenticated && pendingBrowserSignIn()) cancelBrowserSignIn();
   }, [isAuthenticated]);
 
+  // Coming back to the app fires more than one "you're back" signal at the
+  // same moment, and each one looks. They all get the same answer, so the
+  // ending is acted on (and written down) once per sign-in, not once per
+  // signal. (Dec 17 2026: every finished sign-in was being recorded twice.)
+  const endedRef = useRef(null);
   const look = useCallback(async () => {
-    if (!pendingBrowserSignIn()) return;
+    const id = pendingBrowserSignIn()?.id;
+    if (!id) return;
     const r = await checkBrowserSignIn();
+    if (r.state === "done" || r.state === "gone") {
+      if (endedRef.current === id) return;
+      endedRef.current = id;
+    }
     if (r.state === "done") {
       signupStep("browser_done");
       setState("done");
