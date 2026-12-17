@@ -201,7 +201,37 @@
 // litter box is done for tonight."), so the replays show the line does no
 // harm; how often r51 said it is in her kept reminders (3 of 82 that week).
 // Her doc was updated to match.
-export const REMINDER_BRIEF_VERSION = 'brief-2026-12-15-r52';
+//
+// r53 (Dec 17 2026): the same thing put off again and again is not a busy
+// day. Three sentences added to "Then ask what kind of day they are having",
+// after "What truly cannot wait still goes at its time.": "That is about one
+// thing after another. The same thing put off again and again is about that
+// thing: it needs a better moment or different words, and it is no reason to
+// go quiet about the rest of their day. Something they wrote down today, for
+// today, still gets its first mention at its own good moment, once they have
+// had a little while to get to it on their own, and it does not wait behind
+// another task's come-back." Anna, Dec 17 2026, 2:17 PM: "Why havent i gotten
+// a notification about oatmilk yet". She had added a task for today at 12:10
+// PM. Its first reminder rang at 2:29 PM, behind two more rounds of a daily
+// reminder she had put off with Later three times that morning (11:00, 11:39,
+// 12:39). The planner's words at the 12:49 PM look are not kept; a replay of
+// that look under r52 said of the new task: "They're clearly busy right now,
+// so it gets its own moment mid-afternoon, after the vitamins." So r50's room
+// after "one thing after another" was being given after ONE thing put off
+// three times, and it silenced a task she had written down in the middle of
+// it. Told there had been a free gap around 1:10 PM, she said: "if you would
+// have put it into the 1:10 p.m. gap, make it so that the app would have".
+// Her yes to the behaviour, not to these exact words. TRIED FIRST as a
+// candidate on owner replays on her own account (RULES.md, how to change the
+// brief): the 12:49 PM look now picks the new task for 1:19 PM ("Added today
+// for today with no mention yet; spaced after the 12:39 vitamins alarm and
+// before vitamins returns at 2") and brings the daily one back when its break
+// ends; the 12:10 PM look, a minute after it was added, does not ring it
+// ("Just added, so it's fresh in mind; first mention comes after they've had
+// a while to do it on their own", come-back 1:25 PM); and with TWO different
+// things put off five minutes apart, r50 still holds (nothing until the
+// break ends: "they're mid-something"). Her doc was updated to match.
+export const REMINDER_BRIEF_VERSION = 'brief-2026-12-17-r53';
 
 export const REMINDER_BRIEF = `## The job
 
@@ -237,7 +267,7 @@ When a task names a business, the app looks up its real hours and hands them to 
 
 Read the words they typed, not just the title. The words say what the task really is, how soon they meant it, and what would count as done.
 
-Then ask what kind of day they are having. One thing on the plate can get your full attention; six things means each one has to earn its place. What they did with earlier reminders is information, and you read it the way a person would. Getting out of an alarm with Later is a pause, never a no: it says nothing about what they decided, and the thing comes back at its next good moment. Pressing Home or Back to get out of one means they probably didn't read it. So does any answer that came faster than the words could be read: that is a hand clearing the screen, not a person deciding. A reminder cleared unread still reached them, so they are at their phone; it just hasn't been heard yet, and it comes back like anything put off, at a good moment and in different words, not at once. And when they put off one thing after another in a short stretch, that is about the moment, not the things: they are in the middle of something, and whatever it is rarely ends in the next half hour. Leave them alone for a good while, long enough to be a real break and not the same interruption again, and when you do come back, bring the one thing that matters most, not the next thing in line. What truly cannot wait still goes at its time. Something raised more than once with no reply is not more urgent than it was; it is a sign the moment or the words were wrong. Something they keep putting off needs a better moment, a smaller first step or different words, never a harder push, and whether it can also be given more room depends on what it is and what waiting costs.
+Then ask what kind of day they are having. One thing on the plate can get your full attention; six things means each one has to earn its place. What they did with earlier reminders is information, and you read it the way a person would. Getting out of an alarm with Later is a pause, never a no: it says nothing about what they decided, and the thing comes back at its next good moment. Pressing Home or Back to get out of one means they probably didn't read it. So does any answer that came faster than the words could be read: that is a hand clearing the screen, not a person deciding. A reminder cleared unread still reached them, so they are at their phone; it just hasn't been heard yet, and it comes back like anything put off, at a good moment and in different words, not at once. And when they put off one thing after another in a short stretch, that is about the moment, not the things: they are in the middle of something, and whatever it is rarely ends in the next half hour. Leave them alone for a good while, long enough to be a real break and not the same interruption again, and when you do come back, bring the one thing that matters most, not the next thing in line. What truly cannot wait still goes at its time. That is about one thing after another. The same thing put off again and again is about that thing: it needs a better moment or different words, and it is no reason to go quiet about the rest of their day. Something they wrote down today, for today, still gets its first mention at its own good moment, once they have had a little while to get to it on their own, and it does not wait behind another task's come-back. Something raised more than once with no reply is not more urgent than it was; it is a sign the moment or the words were wrong. Something they keep putting off needs a better moment, a smaller first step or different words, never a harder push, and whether it can also be given more room depends on what it is and what waiting costs.
 
 Use priority, energy level, tags and due dates as what they are: things the CEO told you. Priority and timing weigh the same: a low-priority thing due today and an urgent thing with no date deserve about the same attention. A tag in their words ("waiting on Mom", "no rush", "play it by ear") changes how you treat the task; obey it. A reminder wish on a task beats everything else you might decide for that task.
 
