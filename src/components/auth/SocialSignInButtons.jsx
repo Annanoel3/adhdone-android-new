@@ -8,6 +8,10 @@ import { isIPhoneApp } from "@/lib/phonePlatform";
 import { usePluginPresent } from "@/components/shared/WidgetTaskSync";
 import { signupStep } from "@/lib/signupTrack";
 
+// NOT USED BY ANY PAGE SINCE DEC 17 2026. Sign-up and log-in went back to the
+// buttons they had before Nov 29 (Register.jsx, Login.jsx; RULES.md section 5,
+// row "Sign-in buttons as they were before Nov 29"). Left here, unused.
+//
 // THE BIG BUTTONS AT THE TOP OF SIGN UP AND LOG IN (Anna, Nov 29 2026: "make
 // continue with fb and google sign in big buttons. Make continue with fb and
 // sign up with apple big on iphone"). About half of installs never made an

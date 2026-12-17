@@ -7,7 +7,10 @@ import { Label } from "@/components/ui/label";
 import { UserPlus, Mail, Lock, Loader2, Check } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/AuthLayout";
-import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
+import GoogleIcon from "@/components/GoogleIcon";
+import FacebookIcon from "@/components/FacebookIcon";
+import AppleSignInButton from "@/components/AppleSignIn";
+import { isIPhoneApp } from "@/lib/phonePlatform";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
@@ -33,6 +36,16 @@ export default function Register() {
   // SIGN-UP STEPS (src/lib/signupTrack.js): where people stop before they
   // have an account. Step names only, never what they typed.
   useEffect(() => { signupStep("register_shown"); }, []);
+
+  // THE SIGN-IN BUTTONS, AS THEY WERE BEFORE NOV 29 2026 (put back Dec 17
+  // 2026). Anna: "google and facebook buttons were working for sign in
+  // before"; "All you had to do was keep the sign in page exactly as it was."
+  // In November about 19 of 32 new accounts came in through these buttons;
+  // from the big-buttons change of Nov 29 on, 2 of 18 taps did. So a tap runs
+  // this one call and nothing else: no step is recorded on it.
+  const handleGoogle = () => {
+    base44.auth.loginWithProvider("google", safeReturnTo());
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -174,15 +187,36 @@ export default function Register() {
         </ul>
       )}
 
-      {/* Big Facebook / Google / Apple buttons first (Nov 29 2026). */}
-      <SocialSignInButtons returnTo={safeReturnTo()} mode="register" />
+      <div className="space-y-3 mb-6">
+        <AppleSignInButton returnTo={safeReturnTo()} />
+        <Button
+          variant="outline"
+          className="w-full h-12 text-sm font-medium"
+          onClick={handleGoogle}
+        >
+          <GoogleIcon className="w-5 h-5 mr-2" />
+          Continue with Google
+        </Button>
+        {/* Not in the iPhone app: Facebook's page opens in Safari there and the
+            app never hears back, so the person stays signed out (Oct 30 2026). */}
+        {!isIPhoneApp() && (
+          <Button
+            variant="outline"
+            className="w-full h-12 text-sm font-medium"
+            onClick={() => base44.auth.loginWithProvider("facebook", safeReturnTo())}
+          >
+            <FacebookIcon className="w-5 h-5 mr-2" />
+            Continue with Facebook
+          </Button>
+        )}
+      </div>
 
       <div className="relative mb-6">
         <div className="absolute inset-0 flex items-center">
           <div className="w-full border-t border-border" />
         </div>
         <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">or use email</span>
+          <span className="bg-card px-3 text-muted-foreground">or</span>
         </div>
       </div>
 
@@ -201,8 +235,7 @@ export default function Register() {
               id="email"
               type="email"
               autoComplete="email"
-              // No keyboard by itself (Nov 29 2026): on a phone it came up
-              // over the big buttons above before anything could be read.
+              autoFocus
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
