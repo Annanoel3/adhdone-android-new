@@ -1,7 +1,8 @@
 import React from "react";
-import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { isIPhoneApp } from "@/lib/phonePlatform";
+import { canBrowserSignIn, startBrowserSignIn, signInWithoutBrowser } from "@/lib/browserSignIn";
+import { signupStep } from "@/lib/signupTrack";
 
 // "Continue with Apple" on the log in and sign up pages (Oct 30 2026, for the
 // iPhone app). Apple turns down an iPhone app that offers Google or Facebook
@@ -21,13 +22,26 @@ export function AppleLogo(props) {
   );
 }
 
-export default function AppleSignInButton({ returnTo = "/" }) {
+// WHAT A TAP DOES. An iPhone build that still loads the website (build 9 and
+// older): base44.auth.loginWithProvider, as always. The iPhone app with its
+// pages inside (Dec 18 2026): Apple's sign-in page opens in Apple's own
+// sign-in sheet on top of the app and the sign-in comes back the way Google's
+// does (src/lib/browserSignIn.js has the story). The button looks the same.
+export default function AppleSignInButton({ returnTo = "/", onError }) {
   if (!isIPhoneApp()) return null;
+  const go = () => {
+    if (canBrowserSignIn("apple")) {
+      signupStep("apple_tapped");
+      startBrowserSignIn("apple", returnTo).catch(() => signInWithoutBrowser("apple", returnTo, onError));
+      return;
+    }
+    signInWithoutBrowser("apple", returnTo, onError);
+  };
   return (
     <Button
       variant="outline"
       className="w-full h-12 text-sm font-medium"
-      onClick={() => base44.auth.loginWithProvider("apple", returnTo)}
+      onClick={go}
     >
       <AppleLogo className="w-5 h-5 mr-2" />
       Continue with Apple
