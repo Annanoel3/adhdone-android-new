@@ -97,7 +97,7 @@ const TASK_PARSE_SCHEMA = {
     // first, like ...?"; shared/prepThings.ts). Anna, Dec 17 2026: "Yes to
     // fitted hints i guess". Described here too, for a page still holding
     // the older prompt right after a publish.
-    prep_things: { type: "array", items: { type: "string" }, description: "Only when prep_worthy is true: up to three things people most often have to get ready or bring for this KIND of appointment, a few plain lowercase words each, as they would sit in the question \"anything to get ready first, like ...?\". Never a detail about this person or this appointment that their words do not give, never an amount, a time or an instruction. An empty list when prep_worthy is false, when you cannot tell what kind of appointment it is, or when nothing in particular usually needs getting ready for it." },
+    prep_things: { type: "array", items: { type: "string" }, description: "Only when prep_worthy is true: up to three things people most often have to get ready or bring for this KIND of appointment, ONE thing each in a few plain words (never two joined by \"or\" or \"and\"), lowercase with initials such as ID kept in capitals, as they would sit in the question \"anything to get ready first, like ...?\". Never a detail about this person or this appointment that their words do not give, never an amount, a time or an instruction. An empty list when prep_worthy is false, when you cannot tell what kind of appointment it is, or when nothing in particular usually needs getting ready for it." },
     // Whether doing it means physically going somewhere (an appointment, a
     // class, a dinner out) rather than a video or phone session at home. The
     // row's "Add the address and I'll time when to leave" line only shows for

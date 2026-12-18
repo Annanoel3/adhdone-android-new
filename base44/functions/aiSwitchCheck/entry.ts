@@ -1,4 +1,4 @@
-// Re-saved Dec 17 2026 (night) so the bundled shared/runTaskParse.ts and taskParsePrompt.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). 
+// Re-saved Dec 17 2026 (night, and again after the first try: one thing each, ID in capitals) so the bundled shared/runTaskParse.ts and taskParsePrompt.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). 
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // OWNER CHECK FOR THE SWITCH TO CLAUDE (Nov 24 2026; Anna: "Can we change
 // everything over to claude only on mt account, run tests, and then make it
