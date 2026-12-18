@@ -16,6 +16,8 @@ import ADHDoneShared
 ///     questions on an appointment's night-before (PushData.category; the app
 ///     registers the categories, ReminderActions).
 ///  3. The sound: nothing while ADHDone is silenced (the 1 / 2 / 3-hour button),
+///     for a reminder that was DUE while it was silenced but only got here
+///     after (Dec 18 2026, the twin of Android's ReminderPause.wasSilencedAt),
 ///     during a calendar event the person asked quiet for, or when the phone's
 ///     own alarm rings for this task at this moment; otherwise the
 ///     notification sound they picked (a file the app put in Library/Sounds), or
@@ -64,10 +66,19 @@ class NotificationService: UNNotificationServiceExtension {
         //    twice (Android's PushFilter does the same, alarmCoversNow).
         let now = Date()
         let nowMs = now.timeIntervalSince1970 * 1000
+        //    An alarm the phone moved ten minutes behind another task's
+        //    (AlarmEngine, ringAt) still covers the push for its own time, and
+        //    any push that lands around the time it really rings.
+        let near: Double = 10 * 60 * 1000
         let alarmCovers = !taskId.isEmpty && SharedStore.alarms().contains {
-            $0.taskId == taskId && ($0.booked == "alarmkit" || $0.booked == "notification") && abs($0.at - nowMs) < 10 * 60 * 1000
+            $0.taskId == taskId && ($0.booked == "alarmkit" || $0.booked == "notification")
+                && (abs($0.at - nowMs) < near || ($0.ringAt > 0 && abs($0.ringAt - nowMs) < near))
         }
-        if alarmCovers || SharedStore.isQuietNow(now) || SharedStore.quietForEvent(at: nowMs) {
+        //    Due while ADHDone was silenced, landed after: quiet like the rest
+        //    of that silence.
+        let dueAt = PushData.dueAt(data)
+        let dueInSilence = dueAt > 0 && SharedStore.wasQuiet(at: dueAt)
+        if alarmCovers || dueInSilence || SharedStore.isQuietNow(now) || SharedStore.quietForEvent(at: nowMs) {
             content.sound = nil
             if #available(iOS 15.0, *) { content.interruptionLevel = .passive }
         } else if let choice = SharedStore.read(.notifySound, as: SoundChoice.self), !choice.file.isEmpty {
