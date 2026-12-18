@@ -33,6 +33,13 @@ import {
 //    seconds (the page may have been half way through leaving it), then
 //    steps aside, and the sign-up or log-in screen is there again as it was.
 //
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026) uses the sheet too
+// (Apple's sign-in sheet). The page under an iPhone sheet is not told that it
+// was covered or uncovered, so the app says so itself: NotifyBridge sends
+// "signInSheetClosed" when the sheet is gone, with returned true when the
+// sign-in page sent the person back and false when they closed it. On true
+// it looks straight away; on false it looks once and steps aside.
+//
 // Shows nothing at all unless a sign-in through the browser is under way.
 
 const EVERY_MS = 4000;
@@ -136,6 +143,19 @@ export default function BrowserSignInGate() {
     document.addEventListener("visibilitychange", back);
     document.addEventListener("resume", back);
     window.addEventListener("focus", back);
+    // The iPhone sheet's own word that it is gone (see the top of the file).
+    let sheetGone = null;
+    if (viaSheet) {
+      try {
+        sheetGone = window.Capacitor?.Plugins?.NotifyBridge?.addListener?.("signInSheetClosed", (e) => {
+          coveredRef.current = true;
+          if (e?.returned === false) { clear(); closedSheet(); return; }
+          back();
+        }) || null;
+      } catch (e) {
+        sheetGone = null;
+      }
+    }
     const timer = setInterval(() => {
       const quick = Date.now() - startedRef.current <= QUICK_FOR_MS;
       if (hidden()) {
@@ -153,6 +173,7 @@ export default function BrowserSignInGate() {
       document.removeEventListener("visibilitychange", back);
       document.removeEventListener("resume", back);
       window.removeEventListener("focus", back);
+      Promise.resolve(sheetGone).then((h) => h?.remove?.()).catch(() => {});
       clearInterval(timer);
       clear();
     };
@@ -161,7 +182,7 @@ export default function BrowserSignInGate() {
   if (isAuthenticated) return null;
   if (!pending && state !== "gone" && state !== "done") return null;
 
-  const name = pending?.provider === "facebook" ? "Facebook" : "Google";
+  const name = pending?.provider === "facebook" ? "Facebook" : pending?.provider === "apple" ? "Apple" : "Google";
   const useEmail = () => { signupStep("browser_left", "email"); cancelBrowserSignIn(); setState("waiting"); setPending(null); };
   const close = () => { setState("waiting"); setPending(null); };
   const again = () => {
