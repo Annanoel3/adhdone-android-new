@@ -518,6 +518,18 @@ prep_worthy — true for an appointment where there is usually something to get
   at work, a call, a birthday, an errand, a chore, and every task that isn't
   an appointment. Judge by what the appointment is, never by a word in it.
 
+prep_things — only when prep_worthy is true: up to three of the things people
+  most often have to get ready or bring for THIS kind of appointment, the ones
+  a thoughtful assistant would ask about the night before (the kinds of things
+  in the brackets above, chosen for what this appointment is). A few plain
+  words each, lowercase, no full stop, as they would sit in the question
+  "anything to get ready first, like ___?". Only what commonly goes with an
+  appointment of this kind: never a detail about this person or this
+  appointment that their words do not give, never an amount or a time, never
+  an instruction. When you cannot tell what kind of appointment it is, or
+  nothing in particular usually needs getting ready for it, give []. Always []
+  when prep_worthy is false.
+
 goes_somewhere — true when doing this means physically going to a place: an
   appointment at an office or clinic, a class, a game, a dinner out, a shift,
   a meeting at a venue, a flight, an errand. False when it happens where the
@@ -573,6 +585,7 @@ Return JSON with exactly these keys:
   "takes_time": boolean,
   "worth_breaking_down": boolean,
   "prep_worthy": boolean,
+  "prep_things": string[],
   "goes_somewhere": boolean,
   "life_area": "work" | "personal",
   "reminder_wish": string | null
