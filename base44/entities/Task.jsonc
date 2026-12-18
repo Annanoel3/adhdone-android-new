@@ -298,6 +298,13 @@
       "type": "boolean",
       "description": "Whether this is an appointment with something to get ready BEFORE it (a vet, doctor or dental visit, a lab test or procedure, a flight or trip, the DMV or another official appointment, an interview) rather than something people just show up to (dinner, a hangout, a haircut, a birthday). Set by the task parser at creation (Nov 4 2026). While prep_note is empty the night-before reminder asks for prep notes instead of the plain heads-up and the row shows a 'Prep for this?' line (PrepOffer); never changes how loud a reminder is."
     },
+    "prep_things": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Up to three things that usually have to be got ready or brought for THIS kind of appointment (a few plain words each), chosen by the task parser beside prep_worthy and cleaned in shared/prepThings.ts. Only ever shown inside the app's own question: the night-before prep ask ('Anything to get ready first, like ...?'), the ask sent when an appointment is added from outside the app, and the grey hint in the prep box. Empty or unset = the plain question. Emptied when the task is renamed in the app (they were chosen for the old name). Anna, Dec 17 2026: 'Yes to fitted hints i guess'."
+    },
     "goes_somewhere": {
       "type": "boolean",
       "description": "Whether doing this means physically going to a place (an appointment at an office, a class, a dinner out, an errand) rather than something that happens where the person already is (a video session, a phone call, a webinar, a telehealth visit). Set by the task parser at creation (Nov 5 2026; Anna: 'attend video session... 9/10 times this is going to be virtual'). Only an event with this true gets the row's 'Add the address and I'll time when to leave' line (AddAddressOffer); tasks made before this have no value and are treated as before."
