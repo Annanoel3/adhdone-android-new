@@ -16,10 +16,13 @@
 // their records?". They are a guess at what such an appointment needs, which
 // is why they are asked and never stated, and why what comes back from the
 // model is cleaned here before it is kept or shown:
-//  - a list of plain words only (letters, numbers, spaces, ' - / &), so
-//    nothing the model sends can turn into a sentence, a link or a symbol;
+//  - a list of plain words only (letters, spaces, ' - / &), so nothing the
+//    model sends can turn into a sentence, a link or a symbol; and no
+//    numbers, so never an amount, a time or a phone number;
 //  - at most three things, four words and 28 characters each, 64 in all;
-//  - nothing twice.
+//  - one thing each: "leash or carrier" is two, and reads badly in a list
+//    that already ends in "or" (the first try on a vet visit, Dec 17 2026);
+//  - nothing twice; and "id", which both models wrote small, is "ID".
 // Anything that does not fit is dropped; none left means the plain question
 // ("Anything to get ready or bring first?"), which is also what an
 // appointment made before this, or renamed since, gets.
@@ -45,9 +48,11 @@ export function cleanPrepThings(v: unknown): string[] {
     if (!s) continue;
     if (!/^[\p{L}\p{N}][\p{L}\p{N} '’\-\/&]*$/u.test(s)) continue;
     if (s.length > ITEM_MAX || s.split(' ').length > ITEM_WORDS_MAX) continue;
+    if (/\b(?:or|and)\b/i.test(s) || /\p{N}/u.test(s)) continue;
     // It sits in the middle of a sentence: "Fasting" reads as "fasting".
     // Initials ("ID") and names written all in capitals stay.
     if (/^\p{Lu}\p{Ll}/u.test(s)) s = s[0].toLowerCase() + s.slice(1);
+    s = s.replace(/\bid\b/g, 'ID');
     const key = s.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
