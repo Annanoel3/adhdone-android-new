@@ -12,7 +12,7 @@ import AppleSignInButton from "@/components/AppleSignIn";
 import { isIPhoneApp } from "@/lib/phonePlatform";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
-import { canBrowserSignIn, startBrowserSignIn } from "@/lib/browserSignIn";
+import { canBrowserSignIn, startBrowserSignIn, signInWithoutBrowser } from "@/lib/browserSignIn";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -36,13 +36,16 @@ export default function Login() {
   // (src/lib/browserSignIn.js). TEMPORARY, until the build that does it
   // properly. Everywhere else (the website, the iPhone app, an Android build
   // before 43) a tap runs base44.auth.loginWithProvider and nothing else.
+  // THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026) takes the same path
+  // through Apple's sign-in sheet, and never the old way: the old way has no
+  // address to come back to there (signInWithoutBrowser says so on screen).
   const signInWith = (provider) => {
     if (canBrowserSignIn(provider)) {
       signupStep(provider === "facebook" ? "facebook_tapped" : "google_tapped");
-      startBrowserSignIn(provider, returnTo).catch(() => base44.auth.loginWithProvider(provider, returnTo));
+      startBrowserSignIn(provider, returnTo).catch(() => signInWithoutBrowser(provider, returnTo, setError));
       return;
     }
-    base44.auth.loginWithProvider(provider, returnTo);
+    signInWithoutBrowser(provider, returnTo, setError);
   };
   const handleGoogle = () => signInWith("google");
 
@@ -81,7 +84,7 @@ export default function Login() {
       }
     >
       <div className="space-y-3 mb-6">
-        <AppleSignInButton returnTo={returnTo} />
+        <AppleSignInButton returnTo={returnTo} onError={setError} />
         <Button
           variant="outline"
           className="w-full h-12 text-sm font-medium"
