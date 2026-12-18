@@ -230,6 +230,8 @@ export function planNextCopy(task: any, owner: any, email: string, nowMs: number
     breakdown_offer_dismissed: task.breakdown_offer_dismissed === true,
     prep_worthy: task.prep_worthy === true,
     prep_note: task.prep_note || null,
+    // What the ask names for this kind of appointment (shared/prepThings.ts).
+    prep_things: Array.isArray(task.prep_things) ? task.prep_things : [],
     prep_offer_dismissed: task.prep_offer_dismissed === true,
     reminder_interval: interval || 'once',
     original_input: task.original_input || null,
