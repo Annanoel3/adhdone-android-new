@@ -47,6 +47,7 @@ import ResetPassword from '@/pages/ResetPassword';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import AppSignIn from '@/pages/AppSignIn';
 import BrowserSignInGate from '@/components/auth/BrowserSignInGate';
+import { NoConnectionScreen, IPhoneUpdateGate } from '@/components/shared/PagesInsideScreens';
 import { LaunchProvider } from '@/context/LaunchContext';
 
 // Sentry loaded via CDN in index.html
@@ -69,7 +70,7 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout ?
   : <>{children}</>;
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings, isAuthenticated } = useAuth();
+  const { isLoadingAuth, isLoadingPublicSettings, isAuthenticated, authError, checkAppState } = useAuth();
   const navigate = useNavigate();
 
   // After a Google Calendar app-user OAuth flow, the platform redirects back to
@@ -92,6 +93,13 @@ const AuthenticatedApp = () => {
         <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
       </div>
     );
+  }
+
+  // THE IPHONE APP WITH ITS PAGES INSIDE, opened with no signal: "No
+  // connection, try again", not the log-in screen (AuthContext marks it
+  // 'offline'; it never does anywhere else).
+  if (authError?.type === 'offline') {
+    return <NoConnectionScreen onRetry={() => checkAppState()} />;
   }
 
   // Authentication is enforced by ProtectedRoute on the app routes below —
@@ -165,6 +173,9 @@ function App() {
           <Router>
             <NavigationTracker />
             <BrowserSignInGate />
+            {/* Only the iPhone app with its pages inside, and only when the
+                server says this build is too old (PagesInsideScreens.jsx). */}
+            <IPhoneUpdateGate />
             <AuthenticatedApp />
           </Router>
           <Toaster />
