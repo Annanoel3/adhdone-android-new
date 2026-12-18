@@ -521,9 +521,11 @@ prep_worthy — true for an appointment where there is usually something to get
 prep_things — only when prep_worthy is true: up to three of the things people
   most often have to get ready or bring for THIS kind of appointment, the ones
   a thoughtful assistant would ask about the night before (the kinds of things
-  in the brackets above, chosen for what this appointment is). A few plain
-  words each, lowercase, no full stop, as they would sit in the question
-  "anything to get ready first, like ___?". Only what commonly goes with an
+  in the brackets above, chosen for what this appointment is). Each is ONE
+  thing in a few plain words (never two joined by "or" or "and"), written as
+  it would sit in the middle of the question "anything to get ready first,
+  like ___?": lowercase, initials such as ID kept in capitals, no full stop.
+  Only what commonly goes with an
   appointment of this kind: never a detail about this person or this
   appointment that their words do not give, never an amount or a time, never
   an instruction. When you cannot tell what kind of appointment it is, or
