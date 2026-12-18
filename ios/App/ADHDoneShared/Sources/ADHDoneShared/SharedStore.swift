@@ -44,16 +44,22 @@ public struct StoredAlarm: Codable, Equatable {
     public var actions: String
     /// Booked with bookOwn (a timer's end, a push's alarm): the task sync leaves it alone.
     public var own: Bool
-    /// How the phone holds it right now: "alarmkit", "notification" or "" (not booked).
+    /// How the phone holds it right now: "alarmkit", "notification", "quiet" (a
+    /// silent notification, while ADHDone is silenced), "skip" (a second moment
+    /// of a task that rings with the first: nothing booked) or "" (not booked).
     public var booked: String
     /// A snooze that is running, ms since 1970 (0 = none).
     public var snoozedUntil: Double
+    /// When it really rings, ms since 1970, when the phone moved it to keep it
+    /// ten minutes behind another task's alarm (AlarmEngine, Dec 18 2026).
+    /// 0 = it rings at its own time. `at` stays the time the reminder was for.
+    public var ringAt: Double
 
     public init(id: String, taskId: String = "", title: String = "ADHDone", heading: String = "", body: String = "",
                 at: Double, event: Bool = false, theirTime: Bool = false, throughQuiet: Bool = false,
                 family: String = "", openLabel: String = "", screen: String = "", noSnooze: Bool = false,
                 soundUrl: String = "", actions: String = "", own: Bool = false, booked: String = "",
-                snoozedUntil: Double = 0) {
+                snoozedUntil: Double = 0, ringAt: Double = 0) {
         self.id = id
         self.taskId = taskId
         self.title = title
@@ -72,6 +78,7 @@ public struct StoredAlarm: Codable, Equatable {
         self.own = own
         self.booked = booked
         self.snoozedUntil = snoozedUntil
+        self.ringAt = ringAt
     }
 
     // Older saved copies may lack newer fields: read what is there.
@@ -95,6 +102,7 @@ public struct StoredAlarm: Codable, Equatable {
         own = try c.decodeIfPresent(Bool.self, forKey: .own) ?? false
         booked = try c.decodeIfPresent(String.self, forKey: .booked) ?? ""
         snoozedUntil = try c.decodeIfPresent(Double.self, forKey: .snoozedUntil) ?? 0
+        ringAt = try c.decodeIfPresent(Double.self, forKey: .ringAt) ?? 0
     }
 
     /// The words the alarm says: the heading when there is one, else the title.
@@ -233,7 +241,8 @@ public enum SharedStore {
         case widgetTasks       // WidgetPayload
         case alarmSound        // SoundChoice
         case notifySound       // SoundChoice
-        case quietUntil        // Double, ms: ADHDone silenced until then (0 = not)
+        case quietUntil        // Double, ms: ADHDone silenced until then (0 = not); after it ends, when it ended
+        case quietSince        // Double, ms: when the silence that is on now, or the last one, began (0 = not known)
         case eventQuiet        // Bool: silent alarms during calendar events
         case eventWindows      // [EventWindow]
         case activity          // [ActivityRow]
@@ -296,6 +305,36 @@ public enum SharedStore {
 
     public static func isQuietNow(_ now: Date = Date()) -> Bool {
         quietUntilMs > now.timeIntervalSince1970 * 1000
+    }
+
+    /// When the silence that is on now, or the last one, began (0 = not known).
+    public static var quietSinceMs: Double {
+        get { read(.quietSince, as: Double.self) ?? 0 }
+        set { write(.quietSince, newValue) }
+    }
+
+    /// Silences ADHDone until `until`. A silence that is already running
+    /// (more time added, or picked again) began when it began.
+    public static func beginQuiet(until: Double, now: Double = Date().timeIntervalSince1970 * 1000) {
+        let running = quietUntilMs > now && quietSinceMs > 0
+        if !running { quietSinceMs = now }
+        quietUntilMs = until
+    }
+
+    /// Sound back on. The end is moved to now, not erased, so what was due
+    /// inside the silence is still known (wasQuiet).
+    public static func endQuiet(now: Double = Date().timeIntervalSince1970 * 1000) {
+        quietUntilMs = min(quietUntilMs, now)
+    }
+
+    /// Was ADHDone silenced at that moment? True inside the silence that is on
+    /// now, or the last one that ended. A reminder due then stays quiet however
+    /// late the phone gets it (the twin of Android's ReminderPause.wasSilencedAt;
+    /// Anna, Dec 8 2026: "if someone silences the app for however many hours,
+    /// ALL reminders must go").
+    public static func wasQuiet(at ms: Double) -> Bool {
+        let from = quietSinceMs
+        return from > 0 && ms >= from && ms <= quietUntilMs
     }
 
     // MARK: - Calendar events ("Silent alarms during events?")
