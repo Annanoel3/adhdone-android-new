@@ -4,6 +4,7 @@ import { TASK_PARSE_SYSTEM_PROMPT, buildTaskParsePrompt, nowInTimezone } from ".
 import { fixParsedTaskTitles } from "./fixMisheardVerbs.ts";
 import { resolveParsedDates } from "./resolveDateWords.ts";
 import { cleanNthWeekday, parseNthWeekday, isNthWeekdayKey, firstNthWeekdayOnOrAfter } from "./nthWeekday.ts";
+import { cleanPrepThings } from "./prepThings.ts";
 
 // Single place where task parsing actually runs, shared by parseTask and
 // parseTask — the single parser every add method (typed, voice, quick add,
@@ -91,6 +92,12 @@ const TASK_PARSE_SCHEMA = {
     // reminder asks for prep notes and every reminder repeats them (Anna, Nov 4
     // 2026: fed a fasting cat because the vet event carried no note).
     prep_worthy: { type: "boolean" },
+    // Up to three things that usually go with THIS kind of appointment, for
+    // the app's own question the night before ("anything to get ready
+    // first, like ...?"; shared/prepThings.ts). Anna, Dec 17 2026: "Yes to
+    // fitted hints i guess". Described here too, for a page still holding
+    // the older prompt right after a publish.
+    prep_things: { type: "array", items: { type: "string" }, description: "Only when prep_worthy is true: up to three things people most often have to get ready or bring for this KIND of appointment, a few plain lowercase words each, as they would sit in the question \"anything to get ready first, like ...?\". Never a detail about this person or this appointment that their words do not give, never an amount, a time or an instruction. An empty list when prep_worthy is false, when you cannot tell what kind of appointment it is, or when nothing in particular usually needs getting ready for it." },
     // Whether doing it means physically going somewhere (an appointment, a
     // class, a dinner out) rather than a video or phone session at home. The
     // row's "Add the address and I'll time when to leave" line only shows for
@@ -108,7 +115,7 @@ const TASK_PARSE_SCHEMA = {
     "target_date", "target_time", "time_stated", "end_time", "usual_minutes", "texts_someone", "text_person", "calls_someone", "call_person", "end_date", "due_date",
     "user_asked_to_repeat_every", "repeat_words", "recurrence_pattern", "deadline_style",
     "day_only_task", "needs_date_pick", "is_flexible", "priority_uninferrable",
-    "takes_time", "worth_breaking_down", "prep_worthy", "goes_somewhere", "life_area", "reminder_wish",
+    "takes_time", "worth_breaking_down", "prep_worthy", "prep_things", "goes_somewhere", "life_area", "reminder_wish",
     "recurrence_days", "recurrence_nth_weekday",
   ],
 };
@@ -330,6 +337,10 @@ export async function runTaskParse(_base44: any, prompt: string, tz?: string, ab
   // trimmed, or nothing — it is shown to the reminder planners verbatim.
   const wish = String(parsed?.reminder_wish || '').trim().replace(/\s+/g, ' ');
   parsed.reminder_wish = wish ? wish.slice(0, 200) : null;
+  // The few things an appointment like this usually needs ready: only beside
+  // prep_worthy, and only as a short list of plain words (cleanPrepThings).
+  // They are shown inside the app's own question, never as a statement.
+  parsed.prep_things = parsed?.prep_worthy === true ? cleanPrepThings(parsed?.prep_things) : [];
   // A link the task needs (a video-session or meeting link) is kept for the
   // task's notes, never its title (Anna, Oct 19 2026: "This link should have
   // ended up in notes").

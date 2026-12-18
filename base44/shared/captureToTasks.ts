@@ -19,6 +19,7 @@ import { decideReminderInterval, isRecurringInterval } from "./reminderIntervalD
 import { getHomeOrigin } from "./homeOrigin.ts";
 import { resolveQuietHours, isInQuietHours, isTimeTheySet, placeAppReminder } from "./quietHours.ts";
 import { needsPrepAskPush, sendPrepAsk } from "./prepNote.ts";
+import { cleanPrepThings } from "./prepThings.ts";
 
 // ── Calling sibling functions ──────────────────────────────────────────────
 // generateReminderSchedule and schedulePush are HTTP entrypoints, not
@@ -151,6 +152,9 @@ export function buildTaskRecord(
     // An appointment with something to get ready before it: the reminders ask
     // for prep notes and repeat them (see prepNote.ts).
     prep_worthy: parsed.prep_worthy === true,
+    // The few things such an appointment usually needs ready, for the ask's
+    // own words (shared/prepThings.ts).
+    prep_things: parsed.prep_worthy === true ? cleanPrepThings(parsed.prep_things) : [],
     goes_somewhere: parsed.goes_somewhere === true,
     recurrence_pattern: parsed.recurrence_pattern || "none",
     recurrence_days: Array.isArray(parsed.recurrence_days) && parsed.recurrence_days.length ? parsed.recurrence_days : null,
@@ -582,6 +586,7 @@ export async function scheduleTaskReminders(
     // asks for a prep note, or every reminder carries it (shared/prepNote.ts).
     prepWorthy: task.prep_worthy === true,
     prepNote: task.prep_note || '',
+    prepThings: Array.isArray(task.prep_things) ? task.prep_things : [],
     // What the task says about being a flight (shared/flight.ts): null =
     // not read yet, and the planner reads it now.
     isFlight: typeof task.is_flight === 'boolean' ? task.is_flight : null,
