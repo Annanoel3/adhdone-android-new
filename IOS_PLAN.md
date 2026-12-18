@@ -78,6 +78,8 @@ The Swift compiles: GitHub's compile check passed on the final change and on eac
 (runs #50 to #58, the last on commit 51b7275; read on the repo's Actions page Dec 18 2026,
 2:58 PM CST. The commit pages themselves show no comment, so read the Actions page).
 
+NOTE Dec 18 2026 (after build 11): the chimes, the four how-to videos and the month GIFs moved from Anna's free Supabase project to Base44's file storage (RULES.md section 5). Build 11's pages still name the Supabase addresses, which work while that project runs. Make the next build before anything goes to App Review so the app no longer depends on it.
+
 BUILT BY CODEMAGIC Dec 18 2026: build 11 (1.3.20), commit 6ada794. "Build the pages" and "Sync
 Capacitor (iOS)" passed with their own checks (the real first page and its script are there, and
 the app's settings file names no server url), the IPA built, and App Store Connect finished
