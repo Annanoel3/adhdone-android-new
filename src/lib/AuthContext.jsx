@@ -2,6 +2,15 @@ import React, { createContext, useState, useContext, useEffect, useRef } from 'r
 import { base44 } from '@/api/base44Client';
 import { appParams } from '@/lib/app-params';
 import { createAxiosClient } from '@base44/sdk/dist/utils/axios-client';
+import { pagesInsideApp } from '@/lib/phonePlatform';
+
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026). There the pages always
+// load, signal or not, so "the server did not answer at all" has to be told
+// apart from "the server says nobody is signed in". An error with no status
+// is the first kind: the request never got an answer. It is marked 'offline'
+// and App.jsx shows the "No connection" screen instead of the log-in screen.
+// Everywhere else nothing changes.
+const noAnswer = (error) => pagesInsideApp() && !error?.status;
 
 const AuthContext = createContext();
 
@@ -53,7 +62,12 @@ export const AuthProvider = ({ children }) => {
         console.error('App state check failed:', appError);
         
         // Handle app-level errors
-        if (appError.status === 403 && appError.data?.extra_data?.reason) {
+        if (noAnswer(appError)) {
+          setAuthError({
+            type: 'offline',
+            message: 'No connection'
+          });
+        } else if (appError.status === 403 && appError.data?.extra_data?.reason) {
           const reason = appError.data.extra_data.reason;
           if (reason === 'auth_required') {
             setAuthError({
@@ -119,7 +133,12 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(false);
       
       // If user auth fails, it might be an expired token
-      if (error.status === 401 || error.status === 403) {
+      if (noAnswer(error)) {
+        setAuthError({
+          type: 'offline',
+          message: 'No connection'
+        });
+      } else if (error.status === 401 || error.status === 403) {
         setAuthError({
           type: 'auth_required',
           message: 'Authentication required'
