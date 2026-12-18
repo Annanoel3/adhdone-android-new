@@ -14,7 +14,7 @@ import { isIPhoneApp } from "@/lib/phonePlatform";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { signupStep } from "@/lib/signupTrack";
-import { canBrowserSignIn, startBrowserSignIn } from "@/lib/browserSignIn";
+import { canBrowserSignIn, startBrowserSignIn, signInWithoutBrowser } from "@/lib/browserSignIn";
 import { readTryFirst, tryFirstList } from "@/lib/tryFirst";
 
 // How many of their own lines the "Save your list" screen shows before "and N more".
@@ -48,13 +48,16 @@ export default function Register() {
   // (src/lib/browserSignIn.js). TEMPORARY, until the build that does it
   // properly. Everywhere else (the website, the iPhone app, an Android build
   // before 43) a tap runs base44.auth.loginWithProvider and nothing else.
+  // THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026) takes the same path
+  // through Apple's sign-in sheet, and never the old way: the old way has no
+  // address to come back to there (signInWithoutBrowser says so on screen).
   const signInWith = (provider) => {
     if (canBrowserSignIn(provider)) {
       signupStep(provider === "facebook" ? "facebook_tapped" : "google_tapped");
-      startBrowserSignIn(provider, safeReturnTo()).catch(() => base44.auth.loginWithProvider(provider, safeReturnTo()));
+      startBrowserSignIn(provider, safeReturnTo()).catch(() => signInWithoutBrowser(provider, safeReturnTo(), setError));
       return;
     }
-    base44.auth.loginWithProvider(provider, safeReturnTo());
+    signInWithoutBrowser(provider, safeReturnTo(), setError);
   };
   const handleGoogle = () => signInWith("google");
 
