@@ -65,8 +65,11 @@ url. Both new functions answer from outside (`phoneSwitches`: resting values; `m
 page, and 404 for a video not on its list). Base44 answers pages at `capacitor://localhost`
 (`access-control-allow-origin: *`).
 
-NOT checked, because it can't be from here: that the Swift compiles (GitHub's compile check
-says, as a comment on the newest change under `ios/`), and everything only a phone shows: the
+The Swift compiles: GitHub's compile check passed on the final change and on each one before it
+(runs #50 to #58, the last on commit 51b7275; read on the repo's Actions page Dec 18 2026,
+2:58 PM CST. The commit pages themselves show no comment, so read the Actions page).
+
+NOT checked, because it can't be from here: everything only a phone shows: the
 sheet really opening and closing, Sign in with Apple inside it, the Facebook button (never tried
 on a real iPhone), the music playing, the keyboard not covering a box. Try all of it on
 TestFlight before sending a build to App Review.
