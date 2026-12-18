@@ -37,6 +37,15 @@ did not build or if the app's settings file still names a server url. Inside the
 are at `capacitor://localhost`, and `pagesInsideApp()` in `src/lib/phonePlatform.js` is what
 every changed place asks. All of it is off on the website, on Android and on build 9.
 
+THE PAGES ARE NOW BUILT ON A MAC, AND A MAC'S DISK DOES NOT TELL CAPITAL LETTERS APART. The first
+Codemagic build with the pages inside (build 10, Dec 18 2026, 3:56 PM CST) stopped in "Build the
+pages": `src/Layout.jsx` imported `./components/eastereggs/EggBadge` with no ending, and on the Mac
+that opened `eggBadge.js` (a helper in the same folder) instead of `EggBadge.jsx`. Base44 and every
+other place build on Linux, where the two names are different files, so it had never shown. Fixed by
+naming the ending in that import. That pair was the only one in `src/` (checked every file name).
+RULE: two files in one folder never differ only by capital letters (or only by `.js` / `.jsx`); if
+they must, every import of them names the ending.
+
 What is different there, and where:
 
 | What | Where | Why |
