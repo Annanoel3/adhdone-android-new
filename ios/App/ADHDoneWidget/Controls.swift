@@ -47,13 +47,13 @@ struct SilenceIntent: SetValueIntent {
 
     func perform() async throws -> some IntentResult {
         let now = Date().timeIntervalSince1970 * 1000
-        SharedStore.quietUntilMs = value ? now + 60 * 60 * 1000 : 0
+        if value { SharedStore.beginQuiet(until: now + 60 * 60 * 1000, now: now) } else { SharedStore.endQuiet(now: now) }
         #if canImport(AlarmKit)
         // Alarms due inside the hour: taken off now when AlarmKit lets an
         // extension do it; the app books them back (or as quiet ones) next time
         // it runs either way.
         if #available(iOS 26.0, *), value {
-            for a in SharedStore.alarms() where a.booked == "alarmkit" && a.at > now && a.at < now + 60 * 60 * 1000 {
+            for a in SharedStore.alarms() where a.booked == "alarmkit" && max(a.at, a.ringAt) > now && a.at < now + 60 * 60 * 1000 {
                 try? AlarmManager.shared.cancel(id: AlarmIds.uuid(for: a.id))
                 SharedStore.update(alarmId: a.id) { $0.booked = "" }
             }
