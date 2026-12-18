@@ -21,7 +21,7 @@ import { trackFire } from '@/lib/appTrack';
 // finishing the copy would have made a second 10 AM pill.
 const KEEP = [
   'title', 'description', 'notes', 'location', 'business_name', 'business_hours',
-  'classification', 'urgency', 'energy_required', 'takes_time', 'worth_breaking_down', 'prep_worthy', 'prep_note', 'life_area', 'tag',
+  'classification', 'urgency', 'energy_required', 'takes_time', 'worth_breaking_down', 'prep_worthy', 'prep_things', 'prep_note', 'life_area', 'tag',
   'day_only_task', 'deadline_style', 'reminder_interval', 'recurrence_pattern',
   'recurrence_days', 'recurrence_nth_weekday', 'reminder_wish', 'alert_style', 'quiet_hours_exempt',
   'pictures', 'prep_questions', 'typical_minutes',
