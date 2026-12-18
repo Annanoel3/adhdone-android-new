@@ -1,0 +1,27 @@
+{
+  "name": "PhoneSwitch",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Which switch this row sets (Dec 18 2026; the phoneSwitches function and src/lib/phoneSwitches.js have the story). Only the names that function knows are ever given out: ios_min_build (the oldest iPhone build still allowed to run; 0 lets every build run) and ios_packs_live (true once the minute packs exist in the App Store). A switch with no row is at its resting value: 0, false."
+    },
+    "value": {
+      "type": "string",
+      "description": "What the switch is set to, as text: a whole number for ios_min_build, true or false for ios_packs_live. Anything else is read as the resting value."
+    },
+    "note": {
+      "type": "string",
+      "description": "Why it was set and at whose word, in plain words. Never read by the app."
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "rls": {
+    "read": false,
+    "create": false,
+    "update": false,
+    "delete": false
+  }
+}
