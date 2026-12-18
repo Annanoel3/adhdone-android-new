@@ -462,6 +462,7 @@ async function makeNextCopy(task, opts = {}) {
     // push (prep_asked_at) is per occurrence and starts over.
     prep_worthy: task.prep_worthy === true,
     prep_note: task.prep_note || null,
+    prep_things: Array.isArray(task.prep_things) ? task.prep_things : [],
     prep_offer_dismissed: task.prep_offer_dismissed === true,
     reminder_interval: interval || 'once',
     // What makes this task itself, carried to every occurrence: where it
@@ -720,6 +721,7 @@ async function createNextBirthday(task) {
     // push (prep_asked_at) is per occurrence and starts over.
     prep_worthy: task.prep_worthy === true,
     prep_note: task.prep_note || null,
+    prep_things: Array.isArray(task.prep_things) ? task.prep_things : [],
     prep_offer_dismissed: task.prep_offer_dismissed === true,
     reminder_interval: task.reminder_interval || 'once',
     original_input: task.original_input || null,
