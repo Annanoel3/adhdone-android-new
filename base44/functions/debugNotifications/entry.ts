@@ -1,3 +1,4 @@
+// Re-saved Dec 17 2026 (night) so the bundled shared/prepNote.ts and prepThings.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). { prepSelfTest: true } checks the hints too.
 // Re-saved Dec 17 2026 (night) so the bundled shared/prepNote.ts is picked up: the prep ask is the plain question now ("Anything to get ready or bring first?"), with no "fasting, papers" named for every appointment (Anna: "You dont fast for carmax").
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 16 2026 (late) so the bundled shared/reminderTitle.ts and alarmScreen.ts are picked up: an alarm about a task that IS sending someone a text carries the words for its open button ("Send the text" / "Write the text"), which the phone's new alarm screen (build 49) needs to show that button. Nothing else changes here.
@@ -17,7 +18,8 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.7.1';
 import { getReminderContent, pushPhoneAlarms, ringsOutLoudOn } from '../../shared/reminderTitle.ts';
 import { userTimeZone } from '../../shared/quietHours.ts';
 import { ledgerCancel } from '../../shared/sendLedger.ts';
-import { applyPrepToPlan, rewordEntryForPrep, withPrep, stripPrep, prepNoteOf, wantsPrepAsk, needsPrepAskPush, nightBeforeWords, prepAskPushWords, startWords, PREP_ASK_LABEL, QUESTIONS_LABEL, PREP_MAX } from '../../shared/prepNote.ts';
+import { applyPrepToPlan, rewordEntryForPrep, withPrep, stripPrep, prepNoteOf, wantsPrepAsk, needsPrepAskPush, nightBeforeWords, prepAskPushWords, startWords, isPrepAsk, PREP_ASK_LABEL, QUESTIONS_LABEL, PREP_MAX } from '../../shared/prepNote.ts';
+import { cleanPrepThings, prepThingsWords } from '../../shared/prepThings.ts';
 import { aiServe } from '../../shared/aiPerson.ts';
 
 // One-time repair, run by the app owner from the editor: { mode: 'reword_pending',
@@ -258,6 +260,26 @@ Deno.serve(aiServe(async (req) => {
             add('push: plain event → no push', needsPrepAskPush(dinner, [], now), false);
             add('push words: today / tomorrow on their clock', startWords('2026-11-11T19:45:00.000Z', 'America/Chicago', now), 'tomorrow at 1:45 PM');
             add('push words: the ask', /Added: "Take the dog to the vet" today at 1:45 PM\./.test(prepAskPushWords(vet.title, 'today at 1:45 PM').body), true);
+            // 8. Fitted hints (shared/prepThings.ts, Dec 17 2026): the things the parser named sit inside the question; none, or nothing clean, is the plain question.
+            const hinted = { ...vet, prep_things: ['the carrier', 'Fasting', 'their records'] };
+            const askedHint = applyPrepToPlan(plan(['night before', 'at the time']), hinted, { when: '1:45 PM' });
+            add('hints: in the ask, as a question', askedHint[0].notification_body, '"Take the dog to the vet" is tomorrow at 1:45 PM. Anything to get ready first, like the carrier, fasting or their records? Tap to add a prep note and every reminder will repeat it.');
+            add('hints: still found as the ask', askedHint[0].label === PREP_ASK_LABEL && isPrepAsk('night before', askedHint[0].notification_body), true);
+            add('hints: nothing else in the plan touched', askedHint[1].notification_body, 'B at the time.');
+            add('hints: none on the task is the plain question', asked[0].notification_body, '"Take the dog to the vet" is tomorrow at 1:45 PM. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.');
+            const mergedHint = applyPrepToPlan(plan(['night before · questions']), hinted);
+            add('hints: on the questions night before too', mergedHint[0].notification_body, '"Take the dog to the vet" is tomorrow. Anything to get ready first, like the carrier, fasting or their records? Anything to ask about? Tap to add a prep note and write your questions down.');
+            add('hints: the questions one with none keeps its words', merged[0].notification_body, '"Take the dog to the vet" is tomorrow. Anything to get ready first, or ask about? Tap to add a prep note and write your questions down.');
+            const hintEntry = { label: PREP_ASK_LABEL, notification_title: askedHint[0].notification_title, notification_body: askedHint[0].notification_body, send_at: '2026-11-11T02:00:00.000Z' };
+            add('hints: a note typed turns the ask back into the heads-up', rewordEntryForPrep(hintEntry, { ...hinted, prep_note: 'bring the records' })?.notification_body, `${nightBeforeWords(vet.title).body}\nPrep: bring the records`);
+            add('hints: only on an appointment', JSON.stringify(applyPrepToPlan(plan(['night before']), { ...dinner, prep_things: ['the carrier'] })), JSON.stringify(plan(['night before'])));
+            add('hints: the ask for one added from outside the app', prepAskPushWords(vet.title, 'today at 1:45 PM', ['the carrier']).body, 'Added: "Take the dog to the vet" today at 1:45 PM. Anything to get ready first, like the carrier? Tap to add a prep note and every reminder will repeat it.');
+            add('hints: that ask with none', prepAskPushWords(vet.title, 'today at 1:45 PM').body, 'Added: "Take the dog to the vet" today at 1:45 PM. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.');
+            add('clean: at most three, plain words, nothing twice', cleanPrepThings(['the carrier', 'The carrier', ' "their records". ', 'see https://x.y', 'a b c d e', 'x'.repeat(40), 'ID', 'more', 12, null]), ['the carrier', 'their records', 'ID']);
+            add('clean: not a list is none', cleanPrepThings('the carrier'), []);
+            add('clean: a long list is cut to fit one line', cleanPrepThings(['vaccination record booklet', 'registration documentation', 'identification paperwork']), ['vaccination record booklet', 'registration documentation']);
+            add('words: one, two, three', [prepThingsWords(['a1']), prepThingsWords(['a1', 'b2']), prepThingsWords(['a1', 'b2', 'c3'])], ['a1', 'a1 or b2', 'a1, b2 or c3']);
+            add('words: none', prepThingsWords([]), '');
             const results = checks.map((c) => ({ ...c, pass: JSON.stringify(c.got) === JSON.stringify(c.expect) }));
             const failed = results.filter((r) => !r.pass);
             return Response.json({ success: failed.length === 0, passed: results.length - failed.length, failed: failed.length, failures: failed, results });
