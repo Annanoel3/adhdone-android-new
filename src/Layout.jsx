@@ -124,7 +124,11 @@ import {
 } from "@/components/ui/tooltip";
 import EasterEggVideo from "./components/shared/EasterEggVideo";
 import LongPressBrandTitle from "./components/eastereggs/LongPressBrandTitle";
-import EggBadge from "./components/eastereggs/EggBadge";
+// Named with its ending on purpose (Dec 18 2026). The folder also holds
+// eggBadge.js (a helper), and on a Mac, where capital letters don't tell two
+// file names apart, "EggBadge" without the ending picked that helper: the
+// iPhone build, which builds these pages on a Mac, stopped on it.
+import EggBadge from "./components/eastereggs/EggBadge.jsx";
 import ChaosModeStyles from "./components/eastereggs/ChaosModeStyles";
 import { onThisPhone, isIPhoneApp } from "@/lib/phonePlatform";
 import { ChevronLeft as IPhoneBackIcon } from "lucide-react";
