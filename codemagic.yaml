@@ -60,12 +60,36 @@ workflows:
     scripts:
       - name: Install web dependencies
         script: npm ci --no-audit --no-fund
+      # THE PAGES GO INSIDE THE APP (Dec 18 2026; capacitor.config.ts and
+      # src/lib/phonePlatform.js, pagesInsideApp, have the story). Until build 9
+      # this step wrote a one-line placeholder page and the app loaded
+      # adhdone.space. Now the real pages are built here, from the same commit
+      # as the iPhone code, and packed into the app. The three settings are the
+      # ones the live site is built with: this app's id, Base44's address for
+      # the data, and the SDK import style the code uses. None is a secret.
+      - name: Build the pages
+        script: |
+          set -e
+          rm -rf dist
+          BASE44_LEGACY_SDK_IMPORTS=true \
+          VITE_BASE44_APP_ID=68dd79726fce6eca73056b9b \
+          VITE_BASE44_BACKEND_URL=https://base44.app \
+          npx vite build --logLevel warn
+          # The build must have made the real first page and its script, or the
+          # app would open on a blank screen: stop here instead.
+          test -f dist/index.html
+          grep -q 'assets/index-' dist/index.html
+          ls dist/assets/index-*.js > /dev/null
+          grep -lE "[\"']capacitor:[\"']" dist/assets/*.js > /dev/null
+          echo "Pages built: $(du -sh dist | cut -f1)"
       - name: Sync Capacitor (iOS)
         script: |
-          mkdir -p dist
-          [ -f dist/index.html ] || echo '<!doctype html><title>ADHDone</title>' > dist/index.html
+          set -e
           cp public/offline.html dist/offline.html
-          npx cap sync ios
+          ADHDONE_IOS_PAGES_INSIDE=1 npx cap sync ios
+          # The app must not be pointed at a website any more.
+          if grep -q '"url"' ios/App/App/capacitor.config.json; then echo "capacitor.config.json still names a server url"; exit 1; fi
+          test -f ios/App/App/public/index.html
       - name: Put the secrets into Info.plist
         script: |
           plutil -replace RCAppleApiKey -string "${RC_APPLE_KEY:-}" ios/App/App/Info.plist
