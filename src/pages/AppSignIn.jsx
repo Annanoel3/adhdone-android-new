@@ -6,6 +6,7 @@ import { Smartphone, Loader2, CheckCircle2 } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
 import GoogleIcon from "@/components/GoogleIcon";
 import FacebookIcon from "@/components/FacebookIcon";
+import { AppleLogo } from "@/components/AppleSignIn";
 import {
   BROWSER_SIDE_KEY, HANDOFF_ID, HANDOFF_KEY, HANDOFF_PROVIDERS, WAIT_MS, leaveSignInForApp,
 } from "@/lib/browserSignIn";
@@ -38,6 +39,12 @@ import {
 //  2. back from Google, with nothing in the address: the sign-in is locked
 //     with the app's key and left with the function. Then: "go back to the
 //     app".
+//
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026) opens this page too, in
+// Apple's sign-in sheet, for Google, Facebook and Apple. An iPhone sheet gives
+// this page no word about who opened it, so the button is always shown there,
+// and the way back is the plain adhdone://signin link, which that sheet is
+// waiting for and closes on.
 //
 // Opened any other way, it only says to open the app.
 
@@ -148,7 +155,7 @@ export default function AppSignIn() {
     setState("ask");
   };
 
-  const name = provider === "facebook" ? "Facebook" : "Google";
+  const name = provider === "facebook" ? "Facebook" : provider === "apple" ? "Apple" : "Google";
   const backButton = (
     <Button asChild className="w-full h-12 text-sm font-medium mt-6">
       <a href={backLink()}>Back to ADHDone</a>
@@ -195,7 +202,9 @@ export default function AppSignIn() {
         <Button variant="outline" className="w-full h-12 text-sm font-medium" onClick={go}>
           {provider === "facebook"
             ? <FacebookIcon className="w-5 h-5 mr-2" />
-            : <GoogleIcon className="w-5 h-5 mr-2" />}
+            : provider === "apple"
+              ? <AppleLogo className="w-5 h-5 mr-2" />
+              : <GoogleIcon className="w-5 h-5 mr-2" />}
           Continue with {name}
         </Button>
         <p className="text-xs text-muted-foreground text-center mt-4">
