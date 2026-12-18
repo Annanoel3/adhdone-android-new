@@ -1513,7 +1513,7 @@ async function syncCalendarAccount(base44, user, accessToken, calendarEmail, hea
         prep_worthy: ai?.prep_worthy === true,
         // The few things such an appointment usually needs ready, already
         // cleaned by the parser (shared/prepThings.ts).
-        prep_things: ai?.prep_worthy === true && Array.isArray(ai?.prep_things) ? ai.prep_things : [],
+        prep_things: (ai as any)?.prep_worthy === true && Array.isArray((ai as any)?.prep_things) ? (ai as any).prep_things : [],
         // A calendar event with an address goes somewhere whatever the parser
         // says; one without is the parser's call (a video call stays home).
         goes_somewhere: ai?.goes_somewhere === true,
