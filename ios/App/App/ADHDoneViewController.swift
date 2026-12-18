@@ -4,8 +4,11 @@ import Capacitor
 import ADHDoneNative
 import ADHDoneShared
 
-/// The app's one screen: Capacitor's WebView showing adhdone.space, with
+/// The app's one screen: Capacitor's WebView showing the app's pages, with
 /// ADHDone's own native plugins registered on it (Main.storyboard points here).
+/// Up to build 9 the pages were adhdone.space itself; from the build after it
+/// they are packed inside the app (capacitor.config.ts, ADHDONE_IOS_PAGES_INSIDE)
+/// and only the data comes over the internet (Anna, Dec 18 2026).
 /// Same plugin names and methods as the Android app, so the web app does not
 /// care which phone it is on. What isn't here yet is listed in IOS_PLAN.md.
 class ADHDoneViewController: CAPBridgeViewController {
@@ -13,9 +16,16 @@ class ADHDoneViewController: CAPBridgeViewController {
     /// Settings only offer what the build has (phonePlatform.js, IPHONE_BUILD_HAS):
     /// the share option, full-screen alarms (AlarmBridge), the spoken alarm, the
     /// widget, buttons on reminders, silence, the sound on regular pushes and
-    /// the calendar sync with the app closed (all Nov 4 2026).
-    private static let featureScript =
-        "window.ADHDoneIPhone=Object.assign(window.ADHDoneIPhone||{},{shareExtension:true,alarms:true,spokenAlarm:true,homeWidget:true,reminderButtons:true,silence:true,notifySound:true,backgroundCalendar:true});"
+    /// the calendar sync with the app closed (all Nov 4 2026). Dec 18 2026:
+    /// the sign-in sheet (NotifyBridge.openSignIn), alarms kept ten minutes
+    /// apart by the phone itself (AlarmEngine, so the pages stop joining close
+    /// alarms into one), and this build's number, which the "Time to update"
+    /// screen compares with the oldest build the server still allows.
+    private static let featureScript: String = {
+        let text = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? ""
+        let build = Int(text) ?? 0
+        return "window.ADHDoneIPhone=Object.assign(window.ADHDoneIPhone||{},{shareExtension:true,alarms:true,spokenAlarm:true,homeWidget:true,reminderButtons:true,silence:true,notifySound:true,backgroundCalendar:true,signInSheet:true,spacesAlarms:true,build:\(build)});"
+    }()
 
     /// The web app's sign-in, the same three localStorage keys the Android
     /// SessionSnapshotter reads.
