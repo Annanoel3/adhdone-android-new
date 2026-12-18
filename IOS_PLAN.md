@@ -78,6 +78,14 @@ The Swift compiles: GitHub's compile check passed on the final change and on eac
 (runs #50 to #58, the last on commit 51b7275; read on the repo's Actions page Dec 18 2026,
 2:58 PM CST. The commit pages themselves show no comment, so read the Actions page).
 
+BUILT BY CODEMAGIC Dec 18 2026: build 11 (1.3.20), commit 6ada794. "Build the pages" and "Sync
+Capacitor (iOS)" passed with their own checks (the real first page and its script are there, and
+the app's settings file names no server url), the IPA built, and App Store Connect finished
+processing it, so it is in TestFlight for internal testing. Codemagic shows "finished with
+post-processing failed", as it did for build 9: its last step sends the build to outside testers,
+and App Store Connect has no TestFlight test information (feedback email, contact name, phone,
+email). That is Anna's to fill in if she wants outside testers; it does not hold up her own testing.
+
 NOT checked, because it can't be from here: everything only a phone shows: the
 sheet really opening and closing, Sign in with Apple inside it, the Facebook button (never tried
 on a real iPhone), the music playing, the keyboard not covering a box. Try all of it on
