@@ -6,8 +6,10 @@ TestFlight through Codemagic on Oct 29 2026.
 
 ## How it's built
 
-- `ios/` is a Capacitor 8 project (Swift Package Manager, no CocoaPods). The WebView
-  loads adhdone.space, exactly like Android, so web changes ship with a Base44 publish.
+- `ios/` is a Capacitor 8 project (Swift Package Manager, no CocoaPods). Up to build 9
+  the WebView loaded adhdone.space, like Android. From the build after it the pages are
+  packed INSIDE the app (see "Pages inside the app" below): a web change reaches iPhones
+  with their next build, not with a Base44 publish.
 - ADHDone's own native code is one Swift package, `ios/App/ADHDoneNative`, with the
   SAME plugin names and methods as the Android project, so the web app doesn't care
   which phone it's on. Registered in `ios/App/App/ADHDoneViewController.swift`.
@@ -16,8 +18,68 @@ TestFlight through Codemagic on Oct 29 2026.
 - Base44 pushes this repo to GitHub (Annanoel3/adhdone-android-new). Every change
   under `ios/` runs `.github/workflows/ios-compile-check.yml` on GitHub's free Mac
   runners and posts BUILD SUCCEEDED / the errors as a comment on the commit.
-- `codemagic.yaml` builds, signs and uploads to TestFlight. Started by hand
-  ("Start new build") or a tag `ios-*`. Base44's pushes never start a build.
+- `codemagic.yaml` builds the pages (`npx vite build`), packs them into the app, builds,
+  signs and uploads to TestFlight. Started by hand ("Start new build") or a tag `ios-*`.
+  Nothing Base44 saves starts a build by itself.
+
+## Pages inside the app (Dec 18 2026)
+
+Anna, Dec 18 2026: "A bot is doing those reviews and seeing that its an app pointing at a url
+and rejected for random reasons each time." and "Yes on adhdone and gencare." (YES_LIST.md).
+Until build 9 the build put a one-line placeholder page in the app and pointed it at
+adhdone.space. Now the real pages are built by Codemagic from the same GitHub copy as the
+iPhone code and packed into the app; only the data comes over the internet (Base44, as before).
+Android is untouched and still loads the live site.
+
+How it is switched: `codemagic.yaml` sets `ADHDONE_IOS_PAGES_INSIDE=1` for `npx cap sync ios`,
+and with that set `capacitor.config.ts` leaves `server.url` out. The build stops if the pages
+did not build or if the app's settings file still names a server url. Inside the app the pages
+are at `capacitor://localhost`, and `pagesInsideApp()` in `src/lib/phonePlatform.js` is what
+every changed place asks. All of it is off on the website, on Android and on build 9.
+
+What is different there, and where:
+
+| What | Where | Why |
+|---|---|---|
+| Google, Apple and Facebook sign in through Apple's own sign-in sheet over the app | `NotifyBridge.openSignIn` / `closeSignIn` (ASWebAuthenticationSession), `src/lib/browserSignIn.js`, `src/pages/AppSignIn.jsx`, `BrowserSignInGate.jsx`, `AppleSignIn.jsx` | A page inside the app has no web address for Google to send the person back to. Same locked hand-off as Android build 52. The buttons look the same. The page in the sheet keeps its one button (an iPhone sheet gives the page no proof the app opened it). iOS asks once whether ADHDone may use adhdone.space to sign in; that is Apple's. |
+| Log out ends on the log-in screen | `src/lib/pagesInside.js` (`settleServerPath`), called first thing in `src/main.jsx` | The SDK ends a log-out by sending the browser to `/api/apps/auth/logout` on "this site"; inside the app that was "Page not found". |
+| No signal when the app opens: "No connection, Try again" | `src/lib/AuthContext.jsx` (`noAnswer`), `src/App.jsx`, `src/components/shared/PagesInsideScreens.jsx` | The pages now always load, so the first question to the server failing must not read as "nobody is signed in". Tries again by itself when the phone is back online. |
+| Where to go after signing in is kept | `src/lib/authReturnTo.js` | For a `capacitor://` address a URL reports its origin as "null"; the check now compares scheme and host, which is the same question on a website. |
+| The music in the timers | `base44/functions/musicFrame`, `RoyaltyFreeMusicPlayer.jsx` | YouTube shows "Error 153" in a page with no web address. The player is shown through a one-line page the app's server hands out. Only the 7 videos the player lists. NOT YET HEARD ON A PHONE. |
+| "Time to update" (off) | `base44/functions/phoneSwitches`, the `PhoneSwitch` table, `src/lib/phoneSwitches.js`, `PagesInsideScreens.jsx` | The only way to tell a build that keeps its own pages to stop. Shows nothing until the row `ios_min_build` is set above a build's number, and that is only done at Anna's word. |
+| Minute packs for iPhone are turned on from the server | `PhoneSwitch` row `ios_packs_live`, `src/lib/minutePacks.js` | A true typed into the pages would wait for a new build from Apple. |
+| Alarms ten minutes apart, kept by the phone | `AlarmEngine.swift` (`spacing`), see "Alarms close together" below | Was the item for "the next iPhone build". |
+| Due while silenced stays quiet | `SharedStore.swift` (`beginQuiet`, `endQuiet`, `wasQuiet`), `NotificationService.swift`, see "Due while silenced" below | Was the item for "the next iPhone build". |
+
+The build says what it has (`ADHDoneViewController`, `window.ADHDoneIPhone`): `signInSheet`,
+`spacesAlarms`, and `build` (its number, for "Time to update").
+
+Checked Dec 18 2026, before anything was saved: a walk of the built pages in two test browsers
+(the app with the iPhone's bridge, and the sign-in sheet as Safari on adhdone.space), 54 checks,
+all passing: the whole Apple sign-in trip, Google with the sheet closed, the sheet failing to
+open, log out, email log-in, no signal, the website unchanged, the update screen. The three
+Android walks on the same build still pass (32, 42, 34). The ten-minute rule was checked with a
+line-for-line stand-in (17 cases). The page-building step of `codemagic.yaml` was run as written
+and made the pages; `npx cap copy ios` with the switch on wrote a settings file with no server
+url. Both new functions answer from outside (`phoneSwitches`: resting values; `musicFrame`: the
+page, and 404 for a video not on its list). Base44 answers pages at `capacitor://localhost`
+(`access-control-allow-origin: *`).
+
+NOT checked, because it can't be from here: that the Swift compiles (GitHub's compile check
+says, as a comment on the newest change under `ios/`), and everything only a phone shows: the
+sheet really opening and closing, Sign in with Apple inside it, the Facebook button (never tried
+on a real iPhone), the music playing, the keyboard not covering a box. Try all of it on
+TestFlight before sending a build to App Review.
+
+BEFORE A PHONE CAN USE THIS BUILD: one Publish. The sign-in page the sheet opens is the LIVE
+adhdone.space/app-sign-in, and the live copy does not know the Apple button until then.
+
+KNOWN RISK, told to Anna Dec 18 2026: Sign in with Apple opens Apple's web sign-in inside the
+sheet, not the sheet built into iOS, because Base44 cannot take the built-in one. Base44's own
+guide says Apple may turn an app down for that.
+
+FROM NOW ON: an iPhone keeps the pages its build shipped with. Anything the server changes has
+to keep answering the pages older iPhone builds carry.
 
 ## Every native feature, and what it becomes on iPhone
 
@@ -173,6 +235,19 @@ Analytics only (looked the same day), so the open item above is still open and s
 
 ## Alarms close together: for the next iPhone build (Dec 1 2026)
 
+DONE in the build after 9 (Dec 18 2026). `AlarmEngine.swift` keeps the distance itself
+(`spacing`, "Ten minutes apart" at the top of the file): an alarm at a time the app picked that
+would ring within ten minutes after another task's alarm rings ten minutes after that one; a
+time the person set, a snooze they asked for and a timer are never moved; a second moment of
+the same task inside ten minutes of one that rings does not ring. An iPhone books its alarms
+ahead of time, so the distance is between the times they are booked for (Android measures from
+when the first one was answered). The moved time is kept on the alarm (`ringAt`; `at` stays the
+time the reminder was for), and the notification extension reads both, so the regular
+notification for a moved alarm stays its quiet copy. The build says so
+(`window.ADHDoneIPhone.spacesAlarms`), and `iphoneSpacesAlarms()` in `src/lib/phonePlatform.js`
+reads that, so only a build that spaces gets the whole list; build 9 and older still get close
+alarms joined into one. What follows is the plan as it was written.
+
 Anna, Dec 1 2026: "Stop combining." (RULES.md §5, "One reminder is about one task".) Smart
 Reminders no longer writes one reminder about two tasks, on any phone. On Android the phone
 keeps two tasks' alarms 10 minutes apart by itself, and from the build after 51 it never joins
@@ -248,5 +323,11 @@ Check on a device: keyboard covering inputs (no @capacitor/keyboard yet).
 6. A borrowed iPhone with TestFlight for testing.
 
 ## Due while silenced: for the next iPhone build (Dec 8 2026)
+
+DONE in the build after 9 (Dec 18 2026). `SharedStore` keeps when the silence began
+(`quietSince`) next to its end, turning it off moves the end to now instead of erasing it
+(`endQuiet`), and the notification extension gives no sound to a reminder whose own time (`at`
+in its data) was inside that span (`wasQuiet`). The app's silence buttons and the Control Center
+button both go through `beginQuiet` / `endQuiet`. What follows is the plan as it was written.
 
 Android (the build after 51) keeps a reminder quiet when it was due while ADHDone was silenced but the phone only got it after the silence ended (`ReminderPause.wasSilencedAt`, RULES.md §5 "Silenced means silent for everything"). The iPhone extension (`NotificationService.swift`) only looks at whether ADHDone is silenced at the moment the push arrives (`SharedStore` `quietUntil`). To match: keep when the silence began next to `quietUntil`, stop erasing the end when it is turned off, and give no sound to a push whose send time was inside that span.
