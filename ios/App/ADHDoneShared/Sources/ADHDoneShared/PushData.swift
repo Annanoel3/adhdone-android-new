@@ -29,6 +29,14 @@ public enum PushData {
         (data["type"] as? String) ?? ""
     }
 
+    /// When the reminder was due, ms since 1970 (the server's `at`), or 0 when
+    /// the push doesn't say.
+    public static func dueAt(_ data: [String: Any]) -> Double {
+        if let n = data["at"] as? NSNumber { return n.doubleValue }
+        if let s = data["at"] as? String, let d = Double(s) { return d }
+        return 0
+    }
+
     /// Which buttons a push gets, by what it is about (the twin of Android's
     /// TaskActions.buttonsFor): a reminder at a time the person set gets Done
     /// and Snooze; a Smart Reminders nudge Done and Later (the nudges pick their
