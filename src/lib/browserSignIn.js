@@ -1,6 +1,6 @@
 import { appParams } from '@/lib/app-params';
 import { base44 } from '@/api/base44Client';
-import { phonePlatform } from '@/lib/phonePlatform';
+import { phonePlatform, pagesInsideApp, WEBSITE } from '@/lib/phonePlatform';
 
 // SIGN-IN THROUGH THE PHONE'S BROWSER (Dec 17 2026).
 //
@@ -31,14 +31,35 @@ import { phonePlatform } from '@/lib/phonePlatform';
 // (components/auth/BrowserSignInGate.jsx) asks the function for it, opens it
 // and signs in.
 //
-// NOT on the iPhone app, not on the website, not on an Android build older
-// than 43: there the buttons do what they always did.
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026; phonePlatform.js,
+// pagesInsideApp). The same path, for a different reason. Pages inside the
+// app are not at a web address, so Google, Apple and Facebook have nowhere
+// to send the person back to: the old way (base44.auth.loginWithProvider)
+// cannot finish there at all. So all three buttons open adhdone.space's
+// sign-in page in Apple's own sign-in sheet on top of the app
+// (NotifyBridge.openSignIn, ASWebAuthenticationSession), and the sign-in
+// comes back locked exactly as it does on Android. The buttons look the same.
+// Two differences from Android, both on purpose:
+//  - The page keeps its one button there. On Android the sheet proves the
+//    app opened it (document.referrer); an iPhone sheet gives the page no such
+//    proof, so the tap is always asked for (RULES.md: never skip the page's
+//    button for anything the app's own sheet did not open).
+//  - iOS asks once, in its own words, whether ADHDone may use adhdone.space
+//    to sign in. That is Apple's, and it is what lets the sheet use an
+//    account the person is already signed in to in Safari.
+// Anna's yes covers it: "Yes on adhdone and gencare." (YES_LIST.md).
+//
+// NOT on the website, not on an Android build older than 43, and not on an
+// iPhone build that still loads the website (build 9 and older): there the
+// buttons do what they always did.
 
 // One switch for the whole thing. false: the buttons go back to signing in
 // inside the app.
 export const BROWSER_SIGNIN_LIVE = true;
 // Which buttons take this way on the Android app.
 const VIA_BROWSER = { google: true, facebook: true };
+// And on the iPhone app with its pages inside: every one of them (see above).
+const VIA_SHEET_IPHONE = { google: true, facebook: true, apple: true };
 
 const PENDING_KEY = 'adhd_browser_signin';
 // What the browser page keeps between "opened from the app" and "back from Google".
@@ -49,7 +70,7 @@ const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 
 export const HANDOFF_ID = /^[a-f0-9]{32}$/;
 export const HANDOFF_KEY = /^[A-Za-z0-9_-]{80,100}$/;
-export const HANDOFF_PROVIDERS = ['google', 'facebook'];
+export const HANDOFF_PROVIDERS = ['google', 'facebook', 'apple'];
 
 const functionUrl = () => `${appParams.serverUrl || 'https://base44.app'}/api/apps/${appParams.appId}/functions/signInHandoff`;
 
@@ -91,14 +112,27 @@ const sheet = () => {
 // Can this button, on this phone, sign in through the browser?
 export function canBrowserSignIn(provider) {
   try {
-    return BROWSER_SIGNIN_LIVE
-      && !!VIA_BROWSER[provider]
+    if (!BROWSER_SIGNIN_LIVE || !window.crypto?.subtle) return false;
+    // The iPhone app with its pages inside: only through its sign-in sheet.
+    if (pagesInsideApp()) return !!VIA_SHEET_IPHONE[provider] && !!sheet();
+    return !!VIA_BROWSER[provider]
       && phonePlatform() === 'android'
-      && (!!sheet() || !!bridge()?.openUrl)
-      && !!window.crypto?.subtle;
+      && (!!sheet() || !!bridge()?.openUrl);
   } catch (e) {
     return false;
   }
+}
+
+// What the button does when the browser way is not there or could not start.
+// Everywhere but the iPhone app with its pages inside: what it always did.
+// There, the old way has no address to come back to, so the person is told
+// (say: the page's own error line) and nothing else happens.
+export function signInWithoutBrowser(provider, returnTo = '/', say) {
+  if (pagesInsideApp()) {
+    try { say?.("That didn't open. Check your connection and try again, or use your email."); } catch (e) { /* nothing to say it with */ }
+    return;
+  }
+  base44.auth.loginWithProvider(provider, returnTo);
 }
 
 // The sign-in this app is waiting for, or null. One past its time is dropped.
@@ -131,7 +165,10 @@ export function cancelBrowserSignIn() {
 
 // r=1 tells the page this app can be sent back to (build 52 on takes
 // adhdone://signin links). It says nothing about the sign-in.
-const linkFor = (p) => `${window.location.origin}/app-sign-in?p=${p.provider}&id=${p.id}&k=${p.pub}${sheet() ? '&r=1' : ''}`;
+// The page is always the website's: on Android this app IS the website
+// (window.location.origin), and the iPhone app with its pages inside names it.
+const siteOrigin = () => (pagesInsideApp() ? WEBSITE : window.location.origin);
+const linkFor = (p) => `${siteOrigin()}/app-sign-in?p=${p.provider}&id=${p.id}&k=${p.pub}${sheet() ? '&r=1' : ''}`;
 
 // Opens the sign-in page: in the sheet where the build has one, else in the
 // phone's browser app. Says which happened: 'tab' (a sheet over the app) or
