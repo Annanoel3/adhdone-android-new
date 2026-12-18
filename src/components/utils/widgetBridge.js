@@ -14,7 +14,7 @@ import { cancelScheduledReminder } from './reminderScheduler';
 import { isInQuietHours, isTimeTheySet } from './reminderScheduler';
 import { getReminderCopy } from './reminderCopy';
 import { isStepDone, markStepDone } from '@/components/onboarding/onboardingGate';
-import { isIPhoneApp, onThisPhone, IPHONE_SPACES_ALARMS } from '@/lib/phonePlatform';
+import { isIPhoneApp, onThisPhone, iphoneSpacesAlarms } from '@/lib/phonePlatform';
 import { sortTasks } from '@/hooks/useTaskSort';
 
 // The widget draws 5 rows and says "+N more" under them, with the day's count
@@ -468,9 +468,10 @@ export function alarmSetFor(tasks, userDefault = alarmMode) {
   // tasks that go together; anything else waits 10 minutes after the first,
   // Anna, Oct 10 2026), so the list goes over unfolded. Older builds keep the
   // fold below, so they never ring alarms back to back. The iPhone app is
-  // judged by IPHONE_SPACES_ALARMS (phonePlatform.js), not by that method:
-  // it has no wake-up setting, so the method says nothing about it.
-  if (isIPhoneApp() ? IPHONE_SPACES_ALARMS : !!window.Capacitor?.Plugins?.AlarmBridge?.wakeWatchStatus) {
+  // judged by iphoneSpacesAlarms() (phonePlatform.js: the build says so
+  // itself), not by that method: it has no wake-up setting, so the method
+  // says nothing about it.
+  if (isIPhoneApp() ? iphoneSpacesAlarms() : !!window.Capacitor?.Plugins?.AlarmBridge?.wakeWatchStatus) {
     out.sort((a, b) => a.alarm.at - b.alarm.at);
     return out.map((e) => e.alarm).slice(0, ALARM_MAX);
   }
