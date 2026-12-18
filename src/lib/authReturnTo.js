@@ -8,12 +8,17 @@
 // /\evil.com parses same-origin but normalizes to a protocol-relative
 // //evil.com when assigned to location.href — an open redirect. So require the
 // resolved path to be exactly one leading slash (no "//" prefix, no backslash).
+//
+// "Same origin" is asked as "same scheme and same host" (Dec 18 2026). On a
+// website that is the same question. Inside the iPhone app the pages are at
+// capacitor://localhost, and for an address like that a URL reports its
+// origin as "null", so comparing origins sent every sign-in to "/" there.
 export function safeReturnTo() {
   const raw = new URLSearchParams(window.location.search).get("returnTo");
   if (!raw) return "/";
   try {
-    const url = new URL(raw, window.location.origin);
-    if (url.origin !== window.location.origin) return "/";
+    const url = new URL(raw, `${window.location.protocol}//${window.location.host}`);
+    if (url.protocol !== window.location.protocol || url.host !== window.location.host) return "/";
     // Only access_token/clear_access_token are still URL-read by app-params.js, but the
     // whole bootstrap set stays stripped: one going back to a URL read must not silently
     // become injectable again. Normal app-flow params (e.g. the OAuth consent ctx) are kept.
