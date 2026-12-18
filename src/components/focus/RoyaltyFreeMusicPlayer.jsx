@@ -1,5 +1,22 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { appParams } from "@/lib/app-params";
+import { pagesInsideApp } from "@/lib/phonePlatform";
+
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026; phonePlatform.js).
+// YouTube only plays inside a page that has a web address: it wants to know
+// which site is showing the video, and a page inside the app
+// (capacitor://localhost) has none to give, so the player shows "Error 153"
+// (Apple's developer forum and Ionic's forum, Nov 2025). So there, and only
+// there, the same video is shown through a one-line page the app's server
+// hands out (the musicFrame function), which does have an address. Everywhere
+// else the player is the address it always was.
+const frameUrl = (url) => {
+  if (!pagesInsideApp()) return url;
+  const id = /\/embed\/([A-Za-z0-9_-]{11})(?:[?/]|$)/.exec(String(url || ""))?.[1];
+  if (!id) return url;
+  return `${appParams.serverUrl || "https://base44.app"}/api/apps/${appParams.appId}/functions/musicFrame?v=${id}`;
+};
 
 export default function RoyaltyFreeMusicPlayer({ selectedPlaylist, theme }) {
   if (!selectedPlaylist || selectedPlaylist === 'none') return null;
@@ -76,7 +93,7 @@ export default function RoyaltyFreeMusicPlayer({ selectedPlaylist, theme }) {
           <iframe
             width="100%"
             height="200"
-            src={primarySource.url}
+            src={frameUrl(primarySource.url)}
             frameBorder="0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
