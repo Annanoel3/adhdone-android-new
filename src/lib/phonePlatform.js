@@ -29,6 +29,44 @@ export function phonePlatform() {
 export const isIPhoneApp = () => phonePlatform() === 'ios';
 export const isAndroidApp = () => phonePlatform() === 'android';
 
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026). Up to build 9 the iPhone
+// app was a window onto adhdone.space. Apple's review kept turning that down
+// within seconds, each time for a different reason (Anna, Dec 18 2026: "A bot
+// is doing those reviews and seeing that its an app pointing at a url"), so
+// from the next build the pages are packed inside the app and only the data
+// comes over the internet. Her yes: "Yes on adhdone and gencare."
+// (YES_LIST.md).
+//
+// Pages inside the app are not at a web address: the phone serves them at
+// capacitor://localhost. So the few things that send the browser to an
+// address and wait for it to come back are done another way there, and each
+// of those places asks this:
+//   signing in with Google, Apple or Facebook  src/lib/browserSignIn.js
+//   logging out                                src/lib/pagesInside.js
+//   no signal when the app opens               src/lib/AuthContext.jsx
+//   the music in the timers (YouTube)          components/focus/RoyaltyFreeMusicPlayer.jsx
+//   "this build is too old"                    components/shared/PagesInsideScreens.jsx
+// False on the website, on Android, and on an iPhone build that still loads
+// the website: nothing changes for any of them.
+//
+// WHAT THIS MEANS FOR EVERY LATER CHANGE: an iPhone with this build keeps the
+// pages it shipped with until the person updates the app. A change saved
+// here reaches Android and the website at the next Publish, and the iPhone at
+// its next build. So the server has to keep answering the pages an older
+// iPhone build carries (never rename or remove what a function takes or gives
+// back without checking what those builds send).
+export function pagesInsideApp() {
+  try {
+    return typeof window !== 'undefined' && window.location.protocol === 'capacitor:';
+  } catch (e) {
+    return false;
+  }
+}
+
+// The website's address, for the one thing that still has to happen at a real
+// web address when the pages are inside the app: the sign-in page.
+export const WEBSITE = 'https://adhdone.space';
+
 // "Android" on Android (and the website, which never shows these lines), "your
 // iPhone" on iPhone. capital: for the start of a sentence ("Your iPhone").
 export function phoneOs({ capital = false } = {}) {
@@ -102,9 +140,18 @@ export function onThisPhone(feature) {
   return !NOT_ON_IPHONE[feature];
 }
 
-// Waiting on Haris: does the iPhone app space close alarms 10 minutes apart the
-// way Android does (AlarmService's waiting queue, set times never moved)? Until
-// it says so, the website merges alarms within 10 minutes of each other into
-// one before sending the list (widgetBridge foldClusters), the same as it does
-// for Android builds older than 39. A time the person set is never merged.
-export const IPHONE_SPACES_ALARMS = false;
+// Does this iPhone build keep two tasks' alarms 10 minutes apart by itself, the
+// way Android does? From the build with its pages inside it does
+// (AlarmEngine.swift, "Ten minutes apart", Dec 18 2026) and says so itself
+// (window.ADHDoneIPhone.spacesAlarms, set by ADHDoneViewController). A build
+// that doesn't say so (build 9 and older) still has alarms within 10 minutes
+// of each other joined into one before the list is sent (widgetBridge
+// foldClusters), the same as Android builds older than 39. A time the person
+// set is never joined or moved either way.
+export function iphoneSpacesAlarms() {
+  try {
+    return typeof window !== 'undefined' && window.ADHDoneIPhone?.spacesAlarms === true;
+  } catch (e) {
+    return false;
+  }
+}
