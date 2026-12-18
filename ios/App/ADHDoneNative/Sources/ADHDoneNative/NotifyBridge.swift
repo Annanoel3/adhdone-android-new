@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import AuthenticationServices
 import Capacitor
 import OneSignalFramework
 import ADHDoneShared
@@ -17,6 +18,9 @@ import ADHDoneShared
 ///   await NB.startAppUpdate()           -> { result: "unavailable" }   (Play's in-app update has no iPhone twin)
 ///   NB.addListener("notificationOpened", e => e.data)
 ///   NB.addListener("pushSubscriptionChanged", s => s.id)
+///   await NB.openSignIn({ url })        -> { way: "tab" }   (Apple's sign-in sheet over the app, Dec 18 2026)
+///   await NB.closeSignIn()
+///   NB.addListener("signInSheetClosed", e => e.returned)
 ///
 /// OneSignal itself is started in AppDelegate (NotifyBridge.initialize), before the
 /// web app loads, so a tap on a push that cold-starts the app is not lost.
@@ -44,7 +48,9 @@ public class NotifyBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openExternal", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deliveredTaskIds", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearTask", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearTask", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSignIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "closeSignIn", returnType: CAPPluginReturnPromise)
     ]
 
     /// ADHDone's OneSignal app (the same one the Android app uses).
@@ -170,6 +176,79 @@ public class NotifyBridge: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: - The sign-in sheet
+
+    // SIGNING IN WITH GOOGLE, APPLE OR FACEBOOK (Dec 18 2026). From this build
+    // the app's pages are inside the app, not at a web address, so a sign-in
+    // that leaves for Google and comes back has nowhere to come back to. The
+    // web layer (src/lib/browserSignIn.js) opens ADHDone's own sign-in page,
+    // https://adhdone.space/app-sign-in, in Apple's sign-in sheet on top of
+    // the app (ASWebAuthenticationSession, the sheet Apple gives apps for
+    // exactly this). The person signs in there; the page leaves the sign-in
+    // for the app, locked so only this app can open it, and sends the sheet
+    // to adhdone://signin/done, which closes it. Nothing about the sign-in is
+    // in that link, and nothing of it passes through here: this only opens
+    // the sheet and says when it is gone. The same methods and the same
+    // answers as the Android app's sheet (a Custom Tab).
+
+    private var signInSession: ASWebAuthenticationSession?
+    /// Which sheet is the one open now, so an older one ending says nothing about it.
+    private var signInTurn = 0
+    /// The app's window, which the sheet opens over.
+    private weak var signInWindow: UIWindow?
+
+    /// Opens the page in the sheet. Answers { way: "tab" } as soon as the sheet
+    /// is up; "signInSheetClosed" follows when it is gone, with returned true
+    /// when the page sent the person back and false when they closed it.
+    @objc func openSignIn(_ call: CAPPluginCall) {
+        guard let link = call.getString("url"), let url = URL(string: link), url.scheme == "https" else {
+            call.reject("url is required")
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else {
+                call.reject("The app is closing")
+                return
+            }
+            self.signInSession?.cancel()
+            self.signInTurn += 1
+            let turn = self.signInTurn
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "adhdone") { [weak self] callbackURL, _ in
+                let returned = callbackURL != nil
+                DispatchQueue.main.async {
+                    guard let self = self, self.signInTurn == turn else { return }
+                    self.signInSession = nil
+                    self.notifyListeners("signInSheetClosed", data: ["returned": returned])
+                }
+            }
+            self.signInWindow = self.bridge?.viewController?.view.window
+            session.presentationContextProvider = self
+            // Not a private session: an account they are already signed in to in Safari is offered.
+            session.prefersEphemeralWebBrowserSession = false
+            self.signInSession = session
+            if session.start() {
+                call.resolve(["way": "tab"])
+            } else {
+                self.signInSession = nil
+                call.reject("The sign-in sheet did not open")
+            }
+        }
+    }
+
+    /// Closes the sheet from the app's side (the app has the sign-in and the
+    /// sheet is still in front). Nothing happens when none is open.
+    @objc func closeSignIn(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            if let self = self, let session = self.signInSession {
+                // Its ending is the app's own doing: nothing is announced for it.
+                self.signInTurn += 1
+                self.signInSession = nil
+                session.cancel()
+            }
+            call.resolve()
+        }
+    }
+
     // MARK: - Reminders for finished tasks
 
     /// On Android a finished task's reminders are cleared off the phone by a silent
@@ -241,6 +320,13 @@ public class NotifyBridge: CAPPlugin, CAPBridgedPlugin {
             "token": token ?? "",
             "optedIn": optedIn
         ])
+    }
+}
+
+// The window the sign-in sheet opens over (openSignIn).
+extension NotifyBridge: ASWebAuthenticationPresentationContextProviding {
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        return signInWindow ?? ASPresentationAnchor()
     }
 }
 
