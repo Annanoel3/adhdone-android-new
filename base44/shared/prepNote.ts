@@ -22,6 +22,7 @@
 // rings (RULES.md §9 Q6), with or without a note.
 
 import { resolveQuietHours, placeAppReminder, userTimeZone } from './quietHours.ts';
+import { prepThingsWords } from './prepThings.ts';
 
 export const PREP_MAX = 140;
 // The night-before ask when nothing else is asked there.
@@ -77,26 +78,40 @@ export function isPrepAsk(label: unknown, body?: unknown): boolean {
   return l.startsWith('night before') && /prep note/i.test(String(body || ''));
 }
 
-// THE ASK NAMES NO THINGS (Dec 17 2026). It used to end "fasting, papers,
+// WHAT THE ASK NAMES (Dec 17 2026). It used to end "fasting, papers,
 // something to bring?" for every appointment, and it rang that way on Anna's
 // car appointment: "You dont fast for carmax". One fixed list cannot fit a
-// vet, a flight and a car lot at once, so the ask is the plain question and
-// the person supplies the things. Same for the box they type it in
-// (src/components/tasks/PrepNoteBox.jsx).
-//
+// vet, a flight and a car lot at once. Now the ask names the two or three
+// things the parser chose for THIS kind of appointment (Task.prep_things,
+// shared/prepThings.ts; her yes the same evening: "Yes to fitted hints i
+// guess"), always as a question: "Anything to get ready first, like the
+// carrier or their records?". With none (an appointment made before this,
+// one that was renamed, or nothing fitting) it is the plain question,
+// "Anything to get ready or bring first?". The box they type the note in
+// hints the same way (src/components/tasks/PrepNoteBox.jsx), and a rename
+// in the app puts a booked ask back to the plain question with these exact
+// words (multiReminderScheduler.jsx, plainPrepAsk): keep the two in step.
+function askWords(things: unknown): string {
+  const like = prepThingsWords(things);
+  return like ? `Anything to get ready first, like ${like}?` : 'Anything to get ready or bring first?';
+}
+
 // The three night-before wordings, in one place: the plain heads-up (the
 // words every event has had), the questions one (events worth recording,
 // generateReminderSchedule NOTES_LABELS), and the prep ask, alone or merged
 // with the questions one. `when` is the event's clock time as the owner
-// reads it ("1:45 PM"), when the caller has it.
-export function nightBeforeWords(title: unknown, opts: { questions?: boolean; prepAsk?: boolean; when?: string } = {}): { title: string; body: string } {
+// reads it ("1:45 PM"), when the caller has it. `things` is the task's
+// prep_things, for the ask.
+export function nightBeforeWords(title: unknown, opts: { questions?: boolean; prepAsk?: boolean; when?: string; things?: unknown } = {}): { title: string; body: string } {
   const t = shortTitle(title);
   const at = opts.when ? ` at ${opts.when}` : '';
   if (opts.prepAsk && opts.questions) {
-    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. Anything to get ready first, or ask about? Tap to add a prep note and write your questions down.` };
+    const like = prepThingsWords(opts.things);
+    const ask = like ? `Anything to get ready first, like ${like}? Anything to ask about?` : 'Anything to get ready first, or ask about?';
+    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. ${ask} Tap to add a prep note and write your questions down.` };
   }
   if (opts.prepAsk) {
-    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.` };
+    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. ${askWords(opts.things)} Tap to add a prep note and every reminder will repeat it.` };
   }
   if (opts.questions) {
     return { title: `📝 ${t} is tomorrow`, body: `Anything you want to ask or bring up? Tap to write your questions down so they're ready.` };
@@ -107,7 +122,7 @@ export function nightBeforeWords(title: unknown, opts: { questions?: boolean; pr
 // generateReminderSchedule's finished event plan, with prep applied: a note
 // goes on every body; no note on an appointment-type event turns the night
 // before into the ask. Anything else comes back untouched.
-export function applyPrepToPlan(reminders: any[], task: { title?: unknown; prep_worthy?: unknown; prep_note?: unknown; classification?: unknown }, opts: { when?: string } = {}): any[] {
+export function applyPrepToPlan(reminders: any[], task: { title?: unknown; prep_worthy?: unknown; prep_note?: unknown; prep_things?: unknown; classification?: unknown }, opts: { when?: string } = {}): any[] {
   const list = Array.isArray(reminders) ? reminders : [];
   const note = prepNoteOf(task);
   if (note) {
@@ -120,7 +135,7 @@ export function applyPrepToPlan(reminders: any[], task: { title?: unknown; prep_
     if (asked || !label.startsWith('night before')) return r;
     asked = true;
     const questions = label === QUESTIONS_LABEL;
-    const words = nightBeforeWords(task.title, { prepAsk: true, questions, when: opts.when });
+    const words = nightBeforeWords(task.title, { prepAsk: true, questions, when: opts.when, things: task.prep_things });
     return { ...r, label: questions ? QUESTIONS_LABEL : PREP_ASK_LABEL, notification_title: words.title, notification_body: words.body };
   });
 }
@@ -151,10 +166,10 @@ export function rewordEntryForPrep(entry: any, task: any): { label: string; noti
 // The one push for an event added from outside the app whose night-before
 // has already gone by (it's today, or tomorrow and it's past 8 PM): a few
 // minutes after it's added. `when` is the start as the owner reads it
-// ("today at 1:45 PM", "tomorrow at 9:00 AM").
-export function prepAskPushWords(title: unknown, when: string): { title: string; body: string } {
+// ("today at 1:45 PM", "tomorrow at 9:00 AM"). `things`: the task's prep_things.
+export function prepAskPushWords(title: unknown, when: string, things?: unknown): { title: string; body: string } {
   const t = shortTitle(title);
-  return { title: `📝 ${t}`, body: `Added: "${t}" ${when}. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.` };
+  return { title: `📝 ${t}`, body: `Added: "${t}" ${when}. ${askWords(things)} Tap to add a prep note and every reminder will repeat it.` };
 }
 
 export const PREP_ASK_DELAY_MS = 3 * 60 * 1000;
@@ -208,7 +223,7 @@ export async function sendPrepAsk(base44: any, task: any, owner: any, email: str
       console.log(`[prepNote] ${task.id}: the prep ask would land inside quiet hours with no room before the event; left to the reminder page`);
       return false;
     }
-    const words = prepAskPushWords(task.title, startWords(task.event_time, tz));
+    const words = prepAskPushWords(task.title, startWords(task.event_time, tz), task.prep_things);
     const res = await base44.asServiceRole.functions.invoke('schedulePush', {
       internalKey: Deno.env.get('CRON_SECRET'),
       toUserExternalId: email,
