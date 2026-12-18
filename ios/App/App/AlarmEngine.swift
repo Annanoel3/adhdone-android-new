@@ -32,6 +32,23 @@ import AlarmKit
 /// when the span ends, or the person turns silence off, they are booked back
 /// as alarms (replan). The list the phone holds lives in SharedStore (keychain),
 /// so it survives the app being closed and the widget can read it.
+///
+/// TEN MINUTES APART (Dec 18 2026, the twin of Android's AlarmService APART_MS;
+/// Anna, Oct 10 2026: alarms never ring straight after each other, and Dec 1
+/// 2026: "Stop combining."). Until this build the website joined close alarms
+/// into one before sending the list. Now the whole list comes over and the
+/// phone keeps the distance itself (`spacing`):
+///  - an alarm at a time the app picked that would ring within ten minutes
+///    after another task's alarm rings ten minutes after that one instead;
+///  - an alarm at a time the person set (theirTime), a snooze they asked for
+///    and a timer are never moved;
+///  - a second moment of the same task inside ten minutes of one that rings
+///    doesn't ring (booked "skip"); its push is still there, quietly.
+/// An iPhone books its alarms ahead of time, so the distance is kept between
+/// the times they are booked for (Android measures from when the first one
+/// was answered). `at` stays the time the reminder was for; `ringAt` is where
+/// it was moved to, which is what the notification extension reads so the
+/// push for a moved alarm stays its quiet copy.
 final class AlarmEngine {
     static let shared = AlarmEngine()
 
@@ -170,12 +187,14 @@ final class AlarmEngine {
                     // The same alarm again: keep how it is booked and a snooze that runs.
                     a.booked = was.booked
                     a.snoozedUntil = was.snoozedUntil
+                    a.ringAt = was.ringAt
                     if was.at == a.at && was.heading == a.heading && was.body == a.body && was.event == a.event && was.openLabel == a.openLabel {
                         next.append(a)
                         continue
                     }
                 }
                 a.booked = ""
+                a.ringAt = 0
                 next.append(a)
             }
             // Gone from the set: off the phone.
@@ -259,6 +278,7 @@ final class AlarmEngine {
             self.unbook(a)
             a.snoozedUntil = Date().timeIntervalSince1970 * 1000 + Double(minutes * 60 * 1000)
             a.booked = ""
+            a.ringAt = 0
             SharedStore.saveAlarms(SharedStore.alarms().map { $0.id == a.id ? a : $0 })
             self.bookAll()
         }
@@ -300,6 +320,87 @@ final class AlarmEngine {
         return a.snoozedUntil > now ? a.snoozedUntil : a.at
     }
 
+    // MARK: - Ten minutes apart
+
+    private static let apartMs: Double = 10 * 60 * 1000
+
+    /// Where each task alarm rings, and which don't ring at all (see the top of
+    /// the file). `at` has an entry for every task alarm that still rings;
+    /// `silent` holds the second moments of a task that ring with the first.
+    private struct Spacing {
+        var at: [String: Double] = [:]
+        var silent = Set<String>()
+    }
+
+    private func spacing(for list: [StoredAlarm], now: Double) -> Spacing {
+        var plan = Spacing()
+        let apart = AlarmEngine.apartMs
+        // Every alarm that rings, as placed so far: when, and whose.
+        var placed: [(at: Double, task: String)] = []
+        var movable: [StoredAlarm] = []
+        for a in list where !a.own && !a.taskId.isEmpty {
+            let own = ringTime(a)
+            if own <= now {
+                // Its own time has passed. One that was moved and has yet to ring
+                // stays where it was put, however it is held right now; one that
+                // rang out loud in the last ten minutes is what the next one
+                // keeps its distance from.
+                let rang = a.ringAt > 0 ? a.ringAt : own
+                if rang > now {
+                    plan.at[a.id] = rang
+                    placed.append((at: rang, task: a.taskId))
+                } else if (a.booked == "alarmkit" || a.booked == "notification") && rang > now - apart {
+                    placed.append((at: rang, task: a.taskId))
+                }
+                continue
+            }
+            if a.theirTime || a.snoozedUntil > now || !a.actions.isEmpty {
+                // A time they set, a snooze they asked for, an alarm with buttons of its own: never moved.
+                plan.at[a.id] = own
+                placed.append((at: own, task: a.taskId))
+            } else {
+                movable.append(a)
+            }
+        }
+        movable.sort { (x: StoredAlarm, y: StoredAlarm) -> Bool in
+            let tx = self.ringTime(x)
+            let ty = self.ringTime(y)
+            return tx != ty ? tx < ty : x.id < y.id
+        }
+        for a in movable {
+            let own = ringTime(a)
+            // A second moment of the same task inside ten minutes of one that rings.
+            var ringsAlready = false
+            for p in placed where p.task == a.taskId && p.at <= own && own - p.at < apart { ringsAlready = true }
+            if ringsAlready {
+                plan.silent.insert(a.id)
+                continue
+            }
+            // Ten minutes behind the latest other task's alarm it would follow
+            // too closely, and again while that lands it too close to another.
+            var t = own
+            var turns = 0
+            while turns < 200 {
+                var latest: Double = -1
+                for p in placed where p.task != a.taskId && p.at <= t && t - p.at < apart && p.at > latest { latest = p.at }
+                if latest < 0 { break }
+                t = latest + apart
+                turns += 1
+            }
+            // Moved onto another moment of its own task: that one rings for both.
+            if t != own {
+                for p in placed where p.task == a.taskId && p.at <= t && t - p.at < apart { ringsAlready = true }
+                if ringsAlready {
+                    plan.silent.insert(a.id)
+                    continue
+                }
+            }
+            plan.at[a.id] = t
+            placed.append((at: t, task: a.taskId))
+        }
+        return plan
+    }
+
     /// Books every alarm that isn't held the way it should be, and drops the past.
     private func bookAll() {
         let now = Date().timeIntervalSince1970 * 1000
@@ -315,12 +416,25 @@ final class AlarmEngine {
         let upcoming = list.filter { ringTime($0) > now }.sorted { ringTime($0) < ringTime($1) }
         var spokenNames = Set<String>()
         var spokenBudget = spokenLimit
+        let plan = spacing(for: list, now: now)
         for i in list.indices {
             let a = list[i]
-            let at = ringTime(a)
+            if plan.silent.contains(a.id) {
+                // It rings with the first moment of its task: nothing is booked for it.
+                if a.booked != "skip" || a.ringAt != 0 {
+                    unbook(a)
+                    list[i].booked = "skip"
+                    list[i].ringAt = 0
+                    changed = true
+                }
+                continue
+            }
+            let at = plan.at[a.id] ?? ringTime(a)
             guard at > now + 500 else { continue }
             let wanted = wantedBooking(for: a, at: at)
-            if a.booked == wanted { 
+            // Moved behind another task's alarm: where to, kept with the alarm.
+            let moved: Double = at != ringTime(a) ? at : 0
+            if a.booked == wanted && a.ringAt == moved { 
                 if wanted == "alarmkit", FileManager.default.fileExists(atPath: SoundFiles.folder.appendingPathComponent(SpeechFiles.fileName(for: spokenWords(a))).path) {
                     spokenNames.insert(SpeechFiles.fileName(for: spokenWords(a)))
                 }
@@ -347,6 +461,7 @@ final class AlarmEngine {
             default:
                 list[i].booked = scheduleNotification(a, at: at, quiet: true) ? "quiet" : ""
             }
+            list[i].ringAt = moved
             changed = true
         }
         if changed { SharedStore.saveAlarms(list) }
@@ -357,7 +472,8 @@ final class AlarmEngine {
         // Everything is re-judged: a booking that no longer matches is redone in bookAll.
         var list = SharedStore.alarms()
         for i in list.indices {
-            let at = ringTime(list[i])
+            // Judged at the time it is booked for (a moved alarm's moved time).
+            let at = list[i].ringAt > 0 ? list[i].ringAt : ringTime(list[i])
             if list[i].booked != "" && list[i].booked != wantedBooking(for: list[i], at: at) {
                 unbook(list[i])
                 list[i].booked = ""
