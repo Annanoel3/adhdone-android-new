@@ -279,7 +279,7 @@ Deno.serve(aiServe(async (req) => {
             add('clean: not a list is none', cleanPrepThings('the carrier'), []);
             add('clean: one thing each, no numbers, and ID in capitals', cleanPrepThings(['leash or carrier', 'pen and paper', 'your id', '2 forms', 'candidate forms']), ['your ID', 'candidate forms']);
             add('clean: a long list is cut to fit one line', cleanPrepThings(['vaccination record booklet', 'registration documentation', 'identification paperwork']), ['vaccination record booklet', 'registration documentation']);
-            add('words: one, two, three', [prepThingsWords(['a1']), prepThingsWords(['a1', 'b2']), prepThingsWords(['a1', 'b2', 'c3'])], ['a1', 'a1 or b2', 'a1, b2 or c3']);
+            add('words: one, two, three', [prepThingsWords(['forms']), prepThingsWords(['forms', 'keys']), prepThingsWords(['forms', 'keys', 'the folder'])], ['forms', 'forms or keys', 'forms, keys or the folder']);
             add('words: none', prepThingsWords([]), '');
             const results = checks.map((c) => ({ ...c, pass: JSON.stringify(c.got) === JSON.stringify(c.expect) }));
             const failed = results.filter((r) => !r.pass);
