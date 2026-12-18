@@ -1,3 +1,4 @@
+// Re-saved Dec 17 2026 (night) so the bundled shared/runTaskParse.ts, taskParsePrompt.ts, prepNote.ts and prepThings.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). An imported appointment keeps what the parser named, and its reminders are planned with it.
 // Re-saved Dec 17 2026 (night) so the bundled shared/prepNote.ts is picked up: the prep ask is the plain question now ("Anything to get ready or bring first?"), with no "fasting, papers" named for every appointment (Anna: "You dont fast for carmax").
 // Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". An imported flight gets "3 hours before" in place of the hour before or "leave now", and it goes out inside quiet hours (bundled shared/eventReminderPlan.ts keeps the planner's their_time mark); whether it is a flight is saved on the task (is_flight) with its plan.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
@@ -579,6 +580,7 @@ async function planEventReminders(base44: any, user: any, task: any, opts: { tit
         // (shared/prepNote.ts).
         prepWorthy: (task as any)?.prep_worthy === true,
         prepNote: (task as any)?.prep_note || '',
+        prepThings: Array.isArray((task as any)?.prep_things) ? (task as any).prep_things : [],
         // What the task says about being a flight (shared/flight.ts):
         // null = not read yet, and the planner reads it now.
         isFlight: typeof (task as any)?.is_flight === 'boolean' ? (task as any).is_flight : null,
@@ -1509,6 +1511,9 @@ async function syncCalendarAccount(base44, user, accessToken, calendarEmail, hea
         // doctor visit, a flight, the DMV): its reminders ask for prep notes
         // and repeat them (shared/prepNote.ts).
         prep_worthy: ai?.prep_worthy === true,
+        // The few things such an appointment usually needs ready, already
+        // cleaned by the parser (shared/prepThings.ts).
+        prep_things: ai?.prep_worthy === true && Array.isArray(ai?.prep_things) ? ai.prep_things : [],
         // A calendar event with an address goes somewhere whatever the parser
         // says; one without is the parser's call (a video call stays home).
         goes_somewhere: ai?.goes_somewhere === true,

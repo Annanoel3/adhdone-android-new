@@ -1,3 +1,4 @@
+// Re-saved Dec 17 2026 (night) so the bundled shared/prepNote.ts and prepThings.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). Callers send prepThings beside prepWorthy and prepNote; a caller that only names the task has it read off the task.
 // Re-saved Dec 17 2026 (night) so the bundled shared/prepNote.ts is picked up: the prep ask is the plain question now ("Anything to get ready or bring first?"), with no "fasting, papers" named for every appointment (Anna: "You dont fast for carmax").
 // Dec 3 2026: FLIGHTS (shared/flight.ts). Anna: "maybe if someone has a flight on their calendar, they dont get the one hour before notification. Instead they get a 3 hour before notification", then, with it stated back: "Yes flights". An event the model reads as a flight the person is taking (shared/flightJudge.ts; the answer is kept on the task as is_flight and handed back as `is_flight`) gets "3 hours before" in place of "1 hour before" / "leave now", marked their_time so it goes out inside quiet hours too; no drive is measured for it. A connection (another flight of theirs is not over 3 hours before it leaves) keeps the hour before. Also: a place more than 10 hours' drive away gets no "leave now" (the plain hour before), and one farther than the 3-hour head start no longer says "head out now to get there on time" (bundled shared/travelLead.ts).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
@@ -235,15 +236,18 @@ async function aiHandledRequest(req) {
     let ownRead: any;
     let prepWorthy = parsedBody.prepWorthy === true;
     let prepNote = typeof parsedBody.prepNote === 'string' ? parsedBody.prepNote : '';
+    // What the ask names for this kind of appointment (shared/prepThings.ts).
+    let prepThings: unknown = parsedBody.prepThings;
     if (classification === 'event' && parsedBody.prepWorthy === undefined && parsedBody.prepNote === undefined && typeof taskId === 'string' && taskId) {
       try {
         const own = await base44.asServiceRole.entities.Task.get(taskId);
         ownRead = own || null;
         prepWorthy = own?.prep_worthy === true;
         prepNote = typeof own?.prep_note === 'string' ? own.prep_note : '';
+        prepThings = own?.prep_things;
       } catch { /* a task not found yet: no prep */ }
     }
-    const prepTask = { title, classification, prep_worthy: prepWorthy, prep_note: prepNote };
+    const prepTask = { title, classification, prep_worthy: prepWorthy, prep_note: prepNote, prep_things: prepThings };
     // An event with a date and no clock time (a day-only capture, an all-day
     // calendar event): callers that know say so with dayOnly or noClockTime.
     const timelessEvent = classification === 'event' && (!!dayOnly || noClockTime === true);

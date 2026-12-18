@@ -1,3 +1,4 @@
+// Re-saved Dec 17 2026 (night) so the bundled shared/runTaskParse.ts and taskParsePrompt.ts are picked up: the prep ask names two or three things that fit the appointment, chosen by the parser beside prep_worthy and saved as Task.prep_things (shared/prepThings.ts; Anna: "Yes to fitted hints i guess"). The batch check { texts } takes ai_provider.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Nov 20 2026: the three admin test modes (selfTest, texts, renameTry) ask the daily cap on test spending first (shared/testBudget.ts; Anna: "Cap it"). A full self-test is over the cap on its own, so it needs her yes each time. Nothing a person's own task add does changes.
 // Nov 15 2026 (evening; bundled shared/taskParsePrompt.ts and runTaskParse.ts picked up): the parser says when a task IS making a phone call and who it's to (calls_someone, call_person; a plain to-do only, never together with texts_someone), for the app's call box with a Call button (Anna: "And do calls?"). Self-test: 3 new sentences and the call checks added to 3 old ones.
@@ -27,7 +28,7 @@ import { resolveQuietHours } from "../../shared/quietHours.ts";
 import OpenAI from "npm:openai";
 import { lean } from "../../shared/aiCost.ts";
 import { testGate } from "../../shared/testBudget.ts";
-import { aiServe } from '../../shared/aiPerson.ts';
+import { aiServe, setAiTest } from '../../shared/aiPerson.ts';
 // Shared files are bundled into this function when it is deployed, so a change
 // to the shared prompt (taskParsePrompt.ts) only reaches users after this
 // function is saved and redeployed again (last redeploy, Oct 12 2026:
@@ -156,6 +157,12 @@ Deno.serve(aiServe(async (req) => {
       if (user?.role !== "admin") return Response.json({ error: "Forbidden" }, { status: 403 });
       const tz = typeof body.timezone === "string" ? body.timezone : user?.timezone;
       const aboutMe = typeof body.about_me === "string" ? body.about_me : user?.about_me;
+      // { ai_provider: "openai" | "claude" }: which AI reads them, the way
+      // cronSmartTaskNudge's owner looks choose (Dec 17 2026: almost everyone's
+      // tasks are read by OpenAI and the owner's own by Claude, so a change to
+      // the parser is tried on both). Set before the gate, so the run is
+      // booked on the right day's count. Without it: where the owner's calls go.
+      if (body.ai_provider === 'openai' || body.ai_provider === 'claude') setAiTest({ provider: body.ai_provider });
       const gate = await testGate(base44, 'parser', Math.min(30, body.texts.length), body);
       if (!gate.ok) return Response.json(gate.refusal, { status: 429 });
       const results = await Promise.all(body.texts.slice(0, 30).map(async (t: any) => {
