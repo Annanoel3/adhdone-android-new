@@ -17,6 +17,28 @@ import { trackFire } from '@/lib/appTrack';
 
 export const PREP_MAX = 140;
 
+// The grey hint in the empty box. When the parser named things that fit this
+// kind of appointment (Task.prep_things, base44/shared/prepThings.ts; Anna,
+// Dec 17 2026: "Yes to fitted hints i guess") each is its own short question;
+// otherwise the plain one. It used to say "Fasting? Papers to bring?" on
+// every appointment ("You dont fast for carmax"). The one-row box on the
+// card has room for about 30 characters.
+export function prepHint(task, compact) {
+  const things = (Array.isArray(task?.prep_things) ? task.prep_things : [])
+    .filter((s) => typeof s === 'string' && s.trim())
+    .slice(0, 3)
+    .map((s) => { const t = s.trim(); return `${t.charAt(0).toUpperCase()}${t.slice(1)}?`; });
+  if (!things.length) return compact ? 'What to get ready or bring' : 'Anything to get ready, bring or do first?';
+  if (!compact) return `${things.join(' ')} Anything else?`;
+  let out = '';
+  for (const t of things) {
+    const next = out ? `${out} ${t}` : t;
+    if (next.length > 30) break;
+    out = next;
+  }
+  return out || 'What to get ready or bring';
+}
+
 export default function PrepNoteBox({ task, theme, autoFocus = false, compact = false, onSaved, onCancel }) {
   const [value, setValue] = useState(String(task?.prep_note || ''));
   const [saving, setSaving] = useState(false);
@@ -67,7 +89,7 @@ export default function PrepNoteBox({ task, theme, autoFocus = false, compact = 
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } }}
         maxLength={PREP_MAX}
         rows={compact ? 1 : 2}
-        placeholder={compact ? 'What to get ready or bring' : 'Anything to get ready, bring or do first?'}
+        placeholder={prepHint(task, compact)}
         className={`w-full resize-none rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 ${
           dark
             ? 'border-gray-700 bg-gray-900 text-gray-100 placeholder:text-gray-500 focus:ring-amber-700'
