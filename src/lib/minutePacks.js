@@ -1,4 +1,5 @@
 import { base44 } from "@/api/base44Client";
+import { loadPhoneSwitches } from "@/lib/phoneSwitches";
 
 // Buying more recording minutes (Anna, Oct 25 2026). Google Play does the
 // payment through RevenueCat (BillingBridge in the Android project, the same
@@ -15,15 +16,25 @@ const MINUTES = { notes_1h: 60, notes_5h: 300 };
 // right now". On iPhone that is hidden altogether until the App Store
 // products and the RevenueCat offering exist, so App Review never meets a
 // purchase that can't go through (guideline 2.1); the page then says a paid
-// version is coming, as it does on builds without billing. Flip this to true
-// once notes_1h and notes_5h are live for the App Store app.
+// version is coming, as it does on builds without billing.
+//
+// TURNING THEM ON FOR IPHONE (Dec 18 2026): on the server, not here. An
+// iPhone build with its pages inside keeps the pages it shipped with, so a
+// true typed here would wait for a new build from Apple. Once notes_1h and
+// notes_5h are live for the App Store app, set the PhoneSwitch row
+// ios_packs_live to true (src/lib/phoneSwitches.js); iPhones pick it up
+// within six hours. This stays false.
 const IOS_PACKS_LIVE = false;
+const iosPacksLive = async () => {
+  if (IOS_PACKS_LIVE) return true;
+  try { return (await loadPhoneSwitches())?.ios_packs_live === true; } catch (e) { return false; }
+};
 
 const bridge = () => (typeof window !== "undefined" && window.Capacitor?.Plugins?.BillingBridge) || null;
 const onIPhone = () => typeof window !== "undefined" && window.Capacitor?.getPlatform?.() === "ios";
 
 export async function billingAvailable() {
-  if (onIPhone() && !IOS_PACKS_LIVE) return false;
+  if (onIPhone() && !(await iosPacksLive())) return false;
   const B = bridge();
   if (!B?.isAvailable) return false;
   try {
