@@ -377,6 +377,9 @@ export async function processAndCreateTask(inputText, opts = {}) {
         // An appointment with something to get ready before it: the reminders
         // ask for prep notes and repeat them (PrepOffer, prepNote.ts).
         prep_worthy: mainTaskParsed.prep_worthy === true,
+        // The few things such an appointment usually needs ready, for the
+        // ask's own words (base44/shared/prepThings.ts).
+        prep_things: mainTaskParsed.prep_worthy === true && Array.isArray(mainTaskParsed.prep_things) ? mainTaskParsed.prep_things.slice(0, 3) : [],
         life_area: mainTaskParsed.life_area === 'work' ? 'work' : 'personal',
         status: 'active',
         notification_recipient_email: currentUser.email,
@@ -652,6 +655,9 @@ export async function processAndCreateTask(inputText, opts = {}) {
       // An appointment with something to get ready before it (PrepOffer,
       // prepNote.ts).
       prep_worthy: parsed.prep_worthy === true,
+      // The few things such an appointment usually needs ready, for the
+      // ask's own words (base44/shared/prepThings.ts).
+      prep_things: parsed.prep_worthy === true && Array.isArray(parsed.prep_things) ? parsed.prep_things.slice(0, 3) : [],
       life_area: parsed.life_area === 'work' ? 'work' : 'personal',
       status: 'active',
       notification_recipient_email: currentUser.email,
@@ -815,6 +821,7 @@ export async function createTaskWithPriority(data, priority) {
     takes_time: data.takes_time === true,
     worth_breaking_down: data.worth_breaking_down === true,
     prep_worthy: data.prep_worthy === true,
+    prep_things: data.prep_worthy === true && Array.isArray(data.prep_things) ? data.prep_things.slice(0, 3) : [],
     life_area: data.life_area || 'personal',
     status: 'active',
     notification_recipient_email: data.currentUser.email
@@ -859,6 +866,7 @@ export async function createTaskWithDate(data, date, time) {
     takes_time: data.takes_time === true,
     worth_breaking_down: data.worth_breaking_down === true,
     prep_worthy: data.prep_worthy === true,
+    prep_things: data.prep_worthy === true && Array.isArray(data.prep_things) ? data.prep_things.slice(0, 3) : [],
     life_area: data.life_area || 'personal',
     status: 'active',
     notification_recipient_email: data.currentUser.email,
@@ -934,6 +942,7 @@ export async function createTaskAnyDay(data) {
     takes_time: data.takes_time === true,
     worth_breaking_down: data.worth_breaking_down === true,
     prep_worthy: data.prep_worthy === true,
+    prep_things: data.prep_worthy === true && Array.isArray(data.prep_things) ? data.prep_things.slice(0, 3) : [],
     life_area: data.life_area || 'personal',
     status: 'active',
     notification_recipient_email: data.currentUser.email
