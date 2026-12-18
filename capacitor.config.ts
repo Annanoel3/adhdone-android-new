@@ -1,10 +1,35 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+// THE IPHONE APP WITH ITS PAGES INSIDE (Dec 18 2026).
+//
+// Up to build 9 the iPhone app was a window onto adhdone.space (server.url
+// below), the same as Android. Apple's review turned that down within seconds
+// each time (Anna, Dec 18 2026: "A bot is doing those reviews and seeing that
+// its an app pointing at a url"), so the iPhone build now packs the pages
+// into the app: codemagic.yaml builds them into dist/ and sets
+// ADHDONE_IOS_PAGES_INSIDE=1 for `npx cap sync ios`, and with that set this
+// file leaves server.url out, so the app opens its own copy of the pages
+// (capacitor://localhost) and only the data comes over the internet. Her
+// yes: "Yes on adhdone and gencare." (YES_LIST.md). What the pages do
+// differently there is listed in src/lib/phonePlatform.js (pagesInsideApp).
+//
+// ANDROID IS NOT TOUCHED BY THIS. Nothing sets that variable for an Android
+// build, so Android keeps loading adhdone.space exactly as before.
+//
+// With the pages inside there is no allowNavigation list on purpose: the
+// app's own pages never send the whole screen to another site (signing in
+// with Google, Apple or Facebook opens Apple's sign-in sheet,
+// NotifyBridge.openSignIn), and a link to anywhere else opens in Safari.
+const iosPagesInside = process.env.ADHDONE_IOS_PAGES_INSIDE === '1';
+
 const config: CapacitorConfig = {
   appId: 'co.median.android.odxqpdy',
   appName: 'ADHDone',
   webDir: 'dist',
-  server: {
+  server: iosPagesInside ? {
+    cleartext: false,
+    androidScheme: 'https',
+  } : {
     url: 'https://adhdone.space',
     // The page the iPhone app shows when adhdone.space can't load (no signal):
     // public/offline.html, copied into the app by the Codemagic build. Android
@@ -59,8 +84,9 @@ const config: CapacitorConfig = {
     captureInput: true,
     webContentsDebuggingEnabled: false,
   },
-  // The iPhone app (ios/, built on Codemagic; see IOS_PLAN.md). Same WebView on
-  // adhdone.space; the native pieces are in ios/App/ADHDoneNative.
+  // The iPhone app (ios/, built on Codemagic; see IOS_PLAN.md). Its pages are
+  // inside the app from the build after 9 (see the top of this file); the
+  // native pieces are in ios/App/ADHDoneNative.
   ios: {
     contentInset: 'automatic',
     // Google's sign-in page refuses "embedded" browsers; a Safari-like agent is
