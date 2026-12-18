@@ -77,6 +77,13 @@ export function isPrepAsk(label: unknown, body?: unknown): boolean {
   return l.startsWith('night before') && /prep note/i.test(String(body || ''));
 }
 
+// THE ASK NAMES NO THINGS (Dec 17 2026). It used to end "fasting, papers,
+// something to bring?" for every appointment, and it rang that way on Anna's
+// car appointment: "You dont fast for carmax". One fixed list cannot fit a
+// vet, a flight and a car lot at once, so the ask is the plain question and
+// the person supplies the things. Same for the box they type it in
+// (src/components/tasks/PrepNoteBox.jsx).
+//
 // The three night-before wordings, in one place: the plain heads-up (the
 // words every event has had), the questions one (events worth recording,
 // generateReminderSchedule NOTES_LABELS), and the prep ask, alone or merged
@@ -89,7 +96,7 @@ export function nightBeforeWords(title: unknown, opts: { questions?: boolean; pr
     return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. Anything to get ready first, or ask about? Tap to add a prep note and write your questions down.` };
   }
   if (opts.prepAsk) {
-    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. Anything to get ready first — fasting, papers, something to bring? Tap to add a prep note and every reminder will repeat it.` };
+    return { title: `📝 ${t} is tomorrow`, body: `"${t}" is tomorrow${at}. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.` };
   }
   if (opts.questions) {
     return { title: `📝 ${t} is tomorrow`, body: `Anything you want to ask or bring up? Tap to write your questions down so they're ready.` };
@@ -147,7 +154,7 @@ export function rewordEntryForPrep(entry: any, task: any): { label: string; noti
 // ("today at 1:45 PM", "tomorrow at 9:00 AM").
 export function prepAskPushWords(title: unknown, when: string): { title: string; body: string } {
   const t = shortTitle(title);
-  return { title: `📝 ${t}`, body: `Added: "${t}" ${when}. Anything to get ready first — fasting, papers, something to bring? Tap to add a prep note and every reminder will repeat it.` };
+  return { title: `📝 ${t}`, body: `Added: "${t}" ${when}. Anything to get ready or bring first? Tap to add a prep note and every reminder will repeat it.` };
 }
 
 export const PREP_ASK_DELAY_MS = 3 * 60 * 1000;
