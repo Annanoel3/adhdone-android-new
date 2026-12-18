@@ -921,9 +921,9 @@ Deno.serve(aiServe(async (req) => {
   // The name a person's own birthday greeting uses: the one they gave the app
   // (the welcome chat's "Your name", Settings) before the sign-in's. A Google
   // or email sign-up often has only the address's handle as its name, and the
-  // greeting was planned as "Happy Birthday, kimmeesnotes90688!" for someone
+  // greeting was planned as "Happy Birthday, [the address's handle]!" for someone
   // who had told the app her name (Anna, Nov 12 2026: "fix all of the issues
-  // on kimmeesnotes account and make sure it doesn't keep happening"; five of
+  // on [one user's] account and make sure it doesn't keep happening"; five of
   // the seven planned greetings used a handle). A sign-in name that is just
   // the handle is no name: the greeting goes without one.
   function ownGreetingName(u: any): string {

@@ -5,7 +5,7 @@
 // For anyone who brings their phone calendar in (Anna, Nov 12 2026, about a
 // new account whose calendar held her work shifts, days off, appointments
 // with the time typed into the title and things that repeat every 2, 4 and 6
-// weeks: "fix all of the issues on kimmeesnotes account and make sure it
+// weeks: "fix all of the issues on [one user's] account and make sure it
 // doesn't keep happening").
 
 import OpenAI from 'npm:openai';
