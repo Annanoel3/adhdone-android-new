@@ -191,13 +191,14 @@ public class AlarmBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func quietFor(_ call: CAPPluginCall) {
         let minutes = max(1, min(24 * 60, call.getInt("minutes") ?? 60))
         let until = Date().timeIntervalSince1970 * 1000 + Double(minutes * 60 * 1000)
-        SharedStore.quietUntilMs = until
+        SharedStore.beginQuiet(until: until)
         engine.replan()
         call.resolve(["until": until])
     }
 
     @objc func quietOff(_ call: CAPPluginCall) {
-        SharedStore.quietUntilMs = 0
+        // Ended now, not erased: what was due inside it stays quiet (SharedStore.wasQuiet).
+        SharedStore.endQuiet()
         engine.replan()
         call.resolve(["until": 0])
     }
