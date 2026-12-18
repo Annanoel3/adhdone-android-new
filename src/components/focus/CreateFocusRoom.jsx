@@ -9,6 +9,7 @@ import { Loader2, Sparkles, Lock, Music, Bell } from "lucide-react";
 import { FocusRoom } from "@/entities/FocusRoom";
 import { FocusRoomParticipant } from "@/entities/FocusRoomParticipant";
 import { base44 } from "@/api/base44Client";
+import { COMPLETION_SOUNDS } from "@/components/utils/completionSounds";
 
 export default function CreateFocusRoom({ user, theme, onRoomCreated }) {
   const [roomName, setRoomName] = useState("");
@@ -31,49 +32,8 @@ export default function CreateFocusRoom({ user, theme, onRoomCreated }) {
     ambient: { name: "Ambient Sounds" }
   };
 
-  // Same bucket the alarm sounds live in; the old bucket stopped serving these.
-  const completionSounds = {
-    joyful_melody: {
-      name: "Joyful Melody",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/Joyful%20Melody.wav"
-    },
-    piano_melody: {
-      name: "Piano Melody",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/Piano%20Melody.mp3"
-    },
-    short_notification: {
-      name: "Short Notification",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/Short%20Notification.wav"
-    },
-    short_piano: {
-      name: "Short Piano Notification",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/Short%20Piano%20Notification.mp3"
-    },
-    applause: {
-      name: "Applause",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/Applause.wav"
-    },
-    jr_station: {
-      name: "JR Station Notification",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/JR%20Station%20Notification.mp3"
-    },
-    jr_station_3: {
-      name: "JR Station Notification 3",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/JR%20Station%20Notification%203.mp3"
-    },
-    jr_osaka_loop: {
-      name: "JR Osaka Loop",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/JR%20Osaka%20Loop%204.mp3"
-    },
-    jr_morning_tranquility: {
-      name: "JR Morning Tranquility",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/JR%20Morning%20Tranquility.mp3"
-    },
-    jr_flower_shop: {
-      name: "JR Flower Shop",
-      url: "https://rbxbrfewaxvhvlntxhuv.supabase.co/storage/v1/object/public/Notifications/JR%20Flower%20Shop.mp3"
-    }
-  };
+  // The one list of chimes (completionSounds.js), the same one the timers use.
+  const completionSounds = COMPLETION_SOUNDS;
 
   const handleTestSound = () => {
     const audio = new Audio();
