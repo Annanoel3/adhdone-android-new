@@ -526,7 +526,12 @@ export async function moveRemindersToDate(task, whenISO, updates = {}) {
 export async function saveTaskTitle(taskIn, newTitle, opts = {}) {
   const title = String(newTitle || '').trim();
   if (!taskIn?.id || !title) return null;
-  await base44.entities.Task.update(taskIn.id, { title });
+  // A new name drops the things the prep ask named: they were chosen for the
+  // old name (base44/shared/prepThings.ts), and "Anything to get ready first,
+  // like ...?" about the wrong kind of appointment is worse than the plain
+  // question. Same save as the name, so it costs nothing extra.
+  const renamedNow = String(taskIn.title || '').trim() !== title;
+  await base44.entities.Task.update(taskIn.id, renamedNow ? { title, prep_things: [] } : { title });
   const reading = opts?.reread === true
     ? import('./renameReread')
       .then((m) => m.readRename(taskIn, title))
@@ -544,6 +549,11 @@ export async function saveTaskTitle(taskIn, newTitle, opts = {}) {
     return null;
   }
 }
+
+// A booked prep ask that named things goes back to the plain question when
+// the task is renamed. These are the exact words base44/shared/prepNote.ts
+// writes (askWords): keep the two in step.
+export const plainPrepAsk = (body) => String(body || '').replace(/Anything to get ready first, like [^?]*\?/, 'Anything to get ready or bring first?');
 
 async function rebookUnderNewName(taskIn, title) {
   if (taskIn.reminder_interval && taskIn.reminder_interval !== 'once') return;
@@ -607,7 +617,7 @@ async function rebookUnderNewName(taskIn, title) {
         && Math.abs(sendMs - ownMs) < 60 * 1000;
       const words = isOwnTime
         ? { title: `🔔 ${short(title)}`, body: `It's time — "${short(title)}". You've got this! 💪` }
-        : { title: renameIn(entry.notification_title, false), body: renameIn(entry.notification_body, true) };
+        : { title: renameIn(entry.notification_title, false), body: plainPrepAsk(renameIn(entry.notification_body, true)) };
       const oldId = entry.notification_id || null;
       // Not booked yet (planned far out) or parked on the Back Burner: only
       // its words change — whoever books it later books these.
