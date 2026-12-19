@@ -51,6 +51,7 @@ import { isIPhoneApp } from "@/lib/phonePlatform";
 const FREE_MINUTES = 60;
 import RemoveFromNotesButton from "@/components/notes/RemoveFromNotesButton";
 import PrepPointsList, { MAX_POINTS, splitPoints } from "@/components/notes/PrepPointsList";
+import { isOwnerAccount } from "@/lib/ownerTools";
 
 const recorder = () => (typeof window !== "undefined" && window.Capacitor?.Plugins?.RecorderBridge) || null;
 
@@ -119,7 +120,7 @@ function usageFrom(user, bought = user?.__bought || 0) {
   const used = user?.notes_minutes_month === month ? Math.max(0, Number(user?.notes_seconds_used) || 0) : 0;
   const limit = FREE_MINUTES * 60;
   const boughtLeft = Math.max(0, Number(bought) || 0);
-  if (String(user?.email || "").toLowerCase() === "s2kap2chick@gmail.com") return { month, used_seconds: used, limit_seconds: 0, left_seconds: 8 * 3600, free_left_seconds: 8 * 3600, bought_left_seconds: boughtLeft, unlimited: true };
+  if (isOwnerAccount(user)) return { month, used_seconds: used, limit_seconds: 0, left_seconds: 8 * 3600, free_left_seconds: 8 * 3600, bought_left_seconds: boughtLeft, unlimited: true };
   const freeLeft = Math.max(0, limit - used);
   return { month, used_seconds: used, limit_seconds: limit, free_left_seconds: freeLeft, bought_left_seconds: boughtLeft, left_seconds: freeLeft + boughtLeft };
 }

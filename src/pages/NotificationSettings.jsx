@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { Input } from "@/components/ui/input";
 import { readRingLog } from "@/components/utils/widgetBridge";
+import { OWNER_TOOLS, isOwnerAccount } from "@/lib/ownerTools";
 
 // "What rang": the phone's own record of every alarm and sounding reminder
 // (widgetBridge.readRingLog, builds from 1.3.15 on). The server's ledger only
@@ -329,7 +330,7 @@ export default function NotificationSettings() {
 
         {/* What rang — phone only, and only on Anna's own phone account for
             now: it's her debugging view, not a feature (Oct 10 2026). */}
-        {onPhone && String(user?.email || '').toLowerCase() === 's2kap2chick@gmail.com' && (
+        {OWNER_TOOLS && onPhone && isOwnerAccount(user) && (
           <Card className={`${specialMode !== 'normal' ? `${specialMode}-card` : ''} border-none shadow-md ${
             specialMode === 'normal' ? (
               theme === 'minimalist'

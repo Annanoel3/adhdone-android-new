@@ -35,6 +35,7 @@ import VersionTap from '@/components/settings/VersionTap';
 import showSaved from '@/components/utils/showSaved';
 import { toast } from '@/components/ui/use-toast';
 import { clearSavedLists } from '@/lib/fastOpen';
+import { OWNER_TOOLS, isOwnerAccount } from "@/lib/ownerTools";
 
 
 // The two things the welcome chat asks for — a name and a sentence about the
@@ -764,7 +765,7 @@ export default function Settings() {
             sounded in the last 2 days (NotificationSettings). That page has
             no other way in from the app (Anna looked for it under Reminders,
             Oct 9 2026), so the link lives here, on phones only. */}
-        {typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.() && String(user?.email || '').toLowerCase() === 's2kap2chick@gmail.com' && (
+        {OWNER_TOOLS && typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.() && isOwnerAccount(user) && (
           <Card className={`mb-6 border-none shadow-lg ${theme === 'dark' ? 'bg-gray-800' : 'bg-white'}`}>
             <CardContent className="p-4">
               <button
@@ -841,7 +842,7 @@ export default function Settings() {
         </Card>
 
         {/* Developer-only tools — hidden for everyone else. */}
-        {user?.email === 's2kap2chick@gmail.com' && (
+        {OWNER_TOOLS && isOwnerAccount(user) && (
           <AdDiagnosticsCard user={user} theme={theme} />
         )}
 

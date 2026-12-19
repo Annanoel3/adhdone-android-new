@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Megaphone } from 'lucide-react';
 import { showInterstitialAd, resetAdLaunchState, getLastAdStatus } from '@/lib/admob';
 import { getAdManagerNotes } from '@/components/shared/AdManager';
+import { OWNER_TOOLS, isOwnerAccount } from "@/lib/ownerTools";
 
 // Owner-only diagnostics: ad failures are silent by design (a failed ad must
 // never interrupt the user), which made "I never see ads" impossible to debug.
@@ -13,8 +14,9 @@ export default function AdDiagnosticsCard({ user, theme }) {
 
   // Owner + admins only. The owner is matched by email too, since the account
   // role isn't always what the dashboard shows.
-  const isOwner = user?.email === 's2kap2chick@gmail.com';
-  if (user?.role !== 'admin' && !isOwner) return null;
+  // Not in the iPhone app at all (lib/ownerTools.js).
+  const isOwner = isOwnerAccount(user);
+  if (!OWNER_TOOLS || (user?.role !== 'admin' && !isOwner)) return null;
 
   const runTest = async () => {
     setTesting(true);

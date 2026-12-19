@@ -138,6 +138,7 @@ import WinsSlumpPopup from "./components/wins/WinsSlumpPopup";
 import NewInsightsPopup from "./components/shared/NewInsightsPopup";
 import RemindersHelpingPopup from "./components/shared/RemindersHelpingPopup";
 import StillWantPopup from "./components/shared/StillWantPopup";
+import { isOwnerAccount } from "@/lib/ownerTools";
 import RepeatOfferPopup from "./components/tasks/RepeatOfferPopup";
 import WhatsNextPopup from "./components/tasks/WhatsNextPopup";
 import IdeaSavedNotice from "./components/tasks/IdeaSavedNotice";
@@ -355,7 +356,7 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
   const anyDot = newDots.ParkingLot || notesDot || guideDot;
   // The App Guide button pulses while its dot is on. Anna's account only for
   // now, to test it first (Oct 16 2026); see the button below.
-  const guidePulse = guideDot && String(user?.email || '').toLowerCase() === 's2kap2chick@gmail.com';
+  const guidePulse = guideDot && isOwnerAccount(user);
   const getDateBasedMode = () => {
     const now = new Date();
     const month = now.getMonth() + 1; // 1-12
@@ -1363,7 +1364,7 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
 
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
               {children}
-              {currentPageName === 'Home' && (!seasonalUnlocked || String(user?.email || '').toLowerCase() === 's2kap2chick@gmail.com') && (
+              {currentPageName === 'Home' && (!seasonalUnlocked || isOwnerAccount(user)) && (
                 <HomeSecretLink
                   spot="bottom"
                   theme={theme}

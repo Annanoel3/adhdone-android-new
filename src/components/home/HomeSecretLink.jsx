@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
+import { isOwnerAccount } from "@/lib/ownerTools";
 
 // The seasonal-theme secret ("what's this? 👀"). It lives on Home and moves
 // to a different spot each day (Anna, Oct 27 2026: "put the seasonal easter
@@ -23,14 +24,13 @@ const unlocked = () => {
 
 // Mount one per spot on Home; only today's spot shows anything.
 // Anna's account always sees today's spot, even after it's found, so she can
-// check where it is (Oct 31 2026).
-const OWNER_EMAIL = "s2kap2chick@gmail.com";
+// check where it is (Oct 31 2026). Not in the iPhone app (lib/ownerTools.js).
 
 export default function HomeSecretLink({ theme, spot, className = "" }) {
   const [gone, setGone] = useState(unlocked);
   const [isOwner, setIsOwner] = useState(false);
   useEffect(() => {
-    base44.auth.me().then((u) => setIsOwner(String(u?.email || "").toLowerCase() === OWNER_EMAIL)).catch(() => {});
+    base44.auth.me().then((u) => setIsOwner(isOwnerAccount(u))).catch(() => {});
   }, []);
   if ((gone && !isOwner) || spot !== secretSpotToday()) return null;
   return (
