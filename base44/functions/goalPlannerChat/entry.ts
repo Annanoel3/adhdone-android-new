@@ -1,3 +1,4 @@
+// Dec 18 2026: a limit per person, 2 new plans a week and 20 planner messages a day (shared/plannerLimit.ts; Anna's numbers).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 6 2026 (night) so the bundled shared/aiCost.ts is picked up: AI token counts per feature (counting only, nothing else changes).
 // Goals planner (ported Oct 31 2026 from Anna's Goals app, function of the
@@ -40,8 +41,9 @@ import OpenAI from "npm:openai";
 import { lean } from '../../shared/aiCost.ts';
 import { testGate } from '../../shared/testBudget.ts';
 import { stepDueDate } from '../../shared/goalPlan.ts';
+import { PLANS_A_WEEK, MESSAGES_A_DAY, isPlanText, isLimitNote, limitAnswer, plannerUse, recordUse } from '../../shared/plannerLimit.ts';
 import { secrets } from "base44:runtime";
-import { aiServe } from '../../shared/aiPerson.ts';
+import { aiServe, setAiTest } from '../../shared/aiPerson.ts';
 
 const MODEL = 'gpt-6-astra';
 // The platform stops a function after a few minutes; the plan is never left
@@ -1587,20 +1589,67 @@ async function aiHandledRequest(req: Request) {
       if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
       // The daily cap on test spending (shared/testBudget.ts; Nov 20 2026):
       // each self-test request is one model call.
+      // { ai_provider: "openai" | "claude" }: which AI answers this self-test,
+      // the way parseTask's test chooses (Dec 18 2026: everyone but Anna's two
+      // accounts gets OpenAI, so a self-test run from her account never tried
+      // what everyone else would get). Set before the gate, so the run is
+      // booked on the right day's count; carried into `next` so every stage
+      // of one run stays on the same side.
+      const side = body.ai_provider === 'openai' || body.ai_provider === 'claude' ? body.ai_provider : null;
+      if (side) setAiTest({ provider: side });
       const gate = await testGate(base44, 'goal', 1, body);
       if (!gate.ok) return Response.json(gate.refusal, { status: 429 });
-      const out = await selfTest(openai, body, today);
+      const out: any = await selfTest(openai, body, today);
+      if (side && out?.next && typeof out.next === 'object') out.next.ai_provider = side;
       return Response.json(out);
     }
 
-    const messages = cleanMessages(body?.messages);
+    // The limit's own notes are never part of what the planner reads (shared/plannerLimit.ts).
+    const messages = cleanMessages(body?.messages).filter((m) => !isLimitNote(m));
     const mode = body?.mode || 'chat';
     const goalId = typeof body?.goal_id === 'string' && body.goal_id ? body.goal_id : null;
+    const email = String(user.email || '').toLowerCase();
+    // A new-goal chat with no plan in it yet is a new plan in the making.
+    const newPlanChat = mode === 'chat' && !goalId && !messages.some((m) => m.role === 'assistant' && isPlanText(m.content));
+
+    // { planner_use: true }: this person's own count against the limit, and
+    // what the limit would answer to the chat sent along (messages, goal_id).
+    // Asks the planner nothing and counts nothing. An admin can add
+    // { pretend: { messages_today, new_plans_this_week } } to see the answers
+    // at the limit without anyone having to reach it.
+    if (body?.planner_use === true) {
+      let use = await plannerUse(base44, email, today);
+      if (user.role === 'admin' && body?.pretend && typeof body.pretend === 'object') {
+        const n = (v: any, d: number) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.floor(Number(v))) : d);
+        const plans = n(body.pretend.new_plans_this_week, use.plansThisWeek);
+        use = {
+          known: true,
+          messagesToday: n(body.pretend.messages_today, use.messagesToday),
+          plansThisWeek: plans,
+          nextPlanAtMs: plans >= PLANS_A_WEEK ? (use.nextPlanAtMs ?? Date.now() + 3 * 24 * 60 * 60 * 1000) : null,
+        };
+      }
+      return Response.json({
+        planner_use: true, today, count_known: use.known,
+        messages_today: use.messagesToday, messages_a_day: MESSAGES_A_DAY,
+        new_plans_this_week: use.plansThisWeek, new_plans_a_week: PLANS_A_WEEK,
+        next_new_plan_at: use.nextPlanAtMs ? new Date(use.nextPlanAtMs).toISOString() : null,
+        new_plan_chat: newPlanChat,
+        would_answer: mode === 'chat' ? limitAnswer(use, newPlanChat, tz) : null,
+      });
+    }
 
     // "How did it go?" after a step was marked done: adjust the weeks ahead.
     if (mode === 'step_feedback') {
       const stepId = typeof body?.step_id === 'string' ? body.step_id : '';
       if (!goalId || !stepId) return Response.json({ error: 'goal_id and step_id required' }, { status: 400 });
+      // Their note is already saved on the step; past the day's messages the
+      // planner just isn't asked to look at the weeks ahead.
+      const useNow = await plannerUse(base44, email, today);
+      if (useNow.messagesToday >= MESSAGES_A_DAY) {
+        return Response.json({ success: true, kept: true, summary: 'Your feedback is saved.', changed: [], limit: 'messages' });
+      }
+      await recordUse(base44, email, 'message', today);
       const out: any = await stepFeedback(base44, openai, goalId, stepId, typeof body?.feedback === 'string' ? body.feedback : '', today, Number(body?.days_late) || 0);
       return Response.json(out, { status: out.error ? 422 : 200 });
     }
@@ -1616,6 +1665,13 @@ async function aiHandledRequest(req: Request) {
       if (!goalId) return Response.json({ error: 'goal_id required' }, { status: 400 });
       const out = await applyEdit(base44, openai, messages, goalId, today);
       return Response.json(out, { status: out.success ? 200 : 422 });
+    }
+
+    // THE LIMIT (shared/plannerLimit.ts), before anything is asked of the planner.
+    if (mode === 'chat') {
+      const stop = limitAnswer(await plannerUse(base44, email, today), newPlanChat, tz);
+      if (stop) return Response.json(stop);
+      await recordUse(base44, email, 'message', today);
     }
 
     // CHAT and CONTINUE PLAN. The user's own goals and steps (RLS scopes to their own).
@@ -1645,6 +1701,8 @@ async function aiHandledRequest(req: Request) {
       messages, goalId, city, today,
       startedAt: Date.now(), existingGoals, stepsByGoal,
     });
+    // The first plan written in a new-goal chat is one of the week's new plans.
+    if (newPlanChat && isPlanText((out as any)?.message)) await recordUse(base44, email, 'plan', today);
     return Response.json(out);
   } catch (error: any) {
     console.error('[goalPlannerChat] failed:', error?.status, error?.message);
