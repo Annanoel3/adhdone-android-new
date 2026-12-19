@@ -1,5 +1,6 @@
 // The OpenAI key for the private features: Support Space, Record Notes (and
-// Parking Lot voice typing) and the Parking Lot trackers.
+// Parking Lot voice typing), the Parking Lot trackers and, since Dec 18 2026,
+// the goal planner (Anna: "private.").
 //
 // OPENAI_API_KEY_PRIVATE belongs to its own OpenAI project, which is NOT in
 // the org's "Share inputs and outputs with OpenAI" list (Data controls >

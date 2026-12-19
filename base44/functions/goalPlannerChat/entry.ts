@@ -1,4 +1,5 @@
 // Dec 18 2026: a limit per person, 2 new plans a week and 20 planner messages a day (shared/plannerLimit.ts; Anna's numbers).
+// Dec 18 2026: the planner runs on the private OpenAI project (shared/privateAi.ts; Anna: "private."), so goal chats are not shared with OpenAI for training.
 // Dec 18 2026: the planner no longer writes calendar dates into the weeks (WEEK_DATES_RULE; Anna: "No dates.").
 // Re-saved Dec 18 2026 (night) so the bundled shared/testBudget.ts is picked up: a self-test request is booked at 11 cents (it was 6).
 // Dec 18 2026: a changed plan keeps one step per week; its "Repeating habit" line is no longer saved as an extra first step (extractEdit).
@@ -43,6 +44,7 @@ import { createClientFromRequest } from "npm:@base44/sdk@0.8.44";
 import OpenAI from "npm:openai";
 import { lean } from '../../shared/aiCost.ts';
 import { testGate } from '../../shared/testBudget.ts';
+import { privateOpenAiKey } from '../../shared/privateAi.ts';
 import { stepDueDate } from '../../shared/goalPlan.ts';
 import { PLANS_A_WEEK, MESSAGES_A_DAY, isPlanText, isLimitNote, limitAnswer, plannerUse, recordUse } from '../../shared/plannerLimit.ts';
 import { secrets } from "base44:runtime";
@@ -1632,7 +1634,11 @@ async function aiHandledRequest(req: Request) {
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body: any = await req.json().catch(() => ({}));
-    const openai = lean(new OpenAI({ apiKey: secrets.get('OPENAI_API_KEY') }), { name: 'goalPlannerChat' });
+    // The private project (Anna, Dec 18 2026: "private."): what people tell the
+    // planner about their lives is not shared with OpenAI for training. Until
+    // that day it ran on the shared key like task sorting. Without the private
+    // key it still answers on the shared one and the log says so (privateAi.ts).
+    const openai = lean(new OpenAI({ apiKey: privateOpenAiKey('goalPlannerChat') }), { name: 'goalPlannerChat' });
     const tz = typeof body?.tz === 'string' && body.tz ? body.tz : (user.timezone || null);
     const today = localToday(tz);
 
