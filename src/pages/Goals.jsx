@@ -4,6 +4,8 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { Target, Plus, ChevronRight, Loader2, Calendar } from "lucide-react";
 import GoalsGate from "@/components/goals/GoalsGate";
+import GoalsNewFeedback from "@/components/goals/GoalsNewFeedback";
+import { useAuth } from "@/lib/AuthContext";
 import { useGoalTheme, goalLook } from "@/components/goals/goalsTheme";
 import { GOALS_CHANGED, liveGoals } from "@/components/goals/goalLogic";
 import { readLocalSession, clearLocalSession, loadAccountDraft, completeAccountDraft, sessionTime } from "@/components/goals/plannerDraft";
@@ -38,6 +40,7 @@ function Goals() {
   const [activeTab, setActiveTab] = useState("active");
   const [inProgress, setInProgress] = useState(false);
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { theme, specialMode } = useGoalTheme();
   const L = goalLook(theme, specialMode);
 
@@ -97,6 +100,10 @@ function Goals() {
             New Goal
           </Button>
         </div>
+
+        {/* TEMPORARY (Anna, Dec 18 2026): the "Goals is new" popup on a first
+            visit and the Feedback button it points to. Comes off at her word. */}
+        <GoalsNewFeedback user={user} theme={theme} specialMode={specialMode} />
 
         <div className={`flex gap-1 p-1 rounded-xl mb-6 ${L.tabs}`}>
           {["active", "completed", "paused"].map((tab) => (
