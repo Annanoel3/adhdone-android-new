@@ -1,4 +1,5 @@
 // Dec 18 2026: a limit per person, 2 new plans a week and 20 planner messages a day (shared/plannerLimit.ts; Anna's numbers).
+// Dec 18 2026: the planner no longer writes calendar dates into the weeks (WEEK_DATES_RULE; Anna: "No dates.").
 // Re-saved Dec 18 2026 (night) so the bundled shared/testBudget.ts is picked up: a self-test request is booked at 11 cents (it was 6).
 // Dec 18 2026: a changed plan keeps one step per week; its "Repeating habit" line is no longer saved as an extra first step (extractEdit).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
@@ -93,6 +94,16 @@ const RESOURCE_LINK_RULE = `RESOURCE LINKS — a broken link is worse than no li
 // themselves or others or is very worrying. It told me to go to one and all I
 // said was that I had bpd"). New goals and edits both.
 const PROFESSIONAL_HELP_RULE = `PROFESSIONAL HELP. A condition or diagnosis they mention (ADHD, autism, anxiety, depression, BPD, a physical illness, anything) is context: plan around it the way they describe it, like any other detail about their life. Suggest a therapist, doctor, crisis line or other professional ONLY when what they say shows a risk to themselves or someone else, or is seriously worrying (for example self-harm, not eating, being unsafe at home, a health emergency). Then say it once, plainly and kindly, and carry on helping. In every other case the conversation and the plan's steps stay free of referrals and of "this isn't treatment" disclaimers.`;
+
+// ADHDone only. Anna, Dec 18 2026: "No dates." The planner (gpt-6-astra, owner
+// self-test) wrote "Read pages 1-75, December 18-24" into Week 1 while the
+// goal page dated that week Dec 18 to Dec 20: the app runs Week 1 from the
+// start date to that Sunday and every later week Monday to Sunday
+// (shared/goalPlan.ts), nothing told the planner, and the page's dates move
+// when a week is finished late, so any date written into a week goes wrong.
+// A date from the person's own life (a race, an exam) is theirs and stays.
+// New plans and changed plans both.
+const WEEK_DATES_RULE = `WEEKS HAVE NO CALENDAR DATES. The app dates every week itself: the goal page shows each week's dates, and they move when a week is finished late, so a date you write for a week would contradict the page. Never say when a week runs: a week's heading is exactly "**Week 1**", "**Week 2**", "**Week 3**" or "**Week 4**" with nothing after the number, and no bullet gives the week's own dates or a dated deadline for its work (never "March 3–9", "Jan 1–7", "the week of June 14", "finish by 3/9"). Inside a week say "this week", "by the end of the week", or name days of the week. The one exception is a fixed date from their own life that they gave you (a race, an exam, a trip, an application deadline): name it where it matters. Outside the weeks (your summary and your questions) you may name the start date and a deadline they gave you.`;
 
 // ADHDone only (the Goals app sent its own goal notifications; ADHDone does
 // not). Facts about the app, so the planner never promises what won't happen.
@@ -494,6 +505,8 @@ SPECIFICITY (every goal type): Every step title and month title must be specific
 
 ${WEEK_DETAIL_RULE}
 
+${WEEK_DATES_RULE}
+
 RESOURCES: Include concrete resources where they add value (videos, books, apps, free tools, and — if the user opted in — specific local venues/clubs${userCity ? ` in ${userCity}` : ''}). Any resource, link, book, app, or tool mentioned during the conversation MUST appear in the relevant step. Follow the resource-link rules below.
 
 TIMELINE & START DATE: Build the plan to fit the stated timeline AND start date. "Start immediately/now" → count months from today (${today}). A future start date (e.g. "June 1st") → count months from THAT date, and name phases from it (Month 1 = first month after the start date). Example: "start June 1, done Dec 31" → 7 months, Month 1 (June) through Month 7 (December).
@@ -588,6 +601,8 @@ PROACTIVE COACHING — watch for and respond to these signals:
 ${NO_GROUPING_RULE}
 
 ${WEEK_DETAIL_RULE}
+
+${WEEK_DATES_RULE}
 
 ${WEB_SEARCH_RULE}
 
@@ -1400,6 +1415,17 @@ async function selfTest(openai: any, body: any, today: string) {
   const referralsIn = (t: string) => String(t || '').split('\n')
     .filter((ln) => /\b(therap(y|ist)|counsel(or|ing)|psychiatr\w*|psycholog\w*|doctor|clinician|professional (help|support)|crisis|hotline|988|treatment)\b/i.test(ln))
     .map((ln) => ln.trim().slice(0, 200)).slice(0, 20);
+  // Lines that name a calendar date, and how the weeks are headed
+  // (WEEK_DATES_RULE: a week never says when it runs; a fixed date the person
+  // gave is allowed, so these are for reading, not a pass or fail).
+  const CAL_DATE_RE = /\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/;
+  const dateLinesIn = (t: string, weeksOnly = false) => {
+    const lines = String(t || '').split('\n');
+    const from = weeksOnly ? lines.findIndex((ln) => /^\s*#{0,4}\s*\*{0,2}\s*Month\s+\d+/i.test(ln)) : 0;
+    return (from < 0 ? [] : lines.slice(from)).filter((ln) => CAL_DATE_RE.test(ln)).map((ln) => ln.trim().slice(0, 160)).slice(0, 20);
+  };
+  const weekHeadingsIn = (t: string) => String(t || '').split('\n')
+    .filter((ln) => /^\s*(?:#{1,4}\s*\*{0,2}|\*\*)\s*Week\s+\d+/i.test(ln)).map((ln) => ln.trim().slice(0, 80)).slice(0, 16);
   const monthsWritten = (t: string) => {
     const a = analyzePlan(stripClosing(t));
     return Object.keys(a.headerIdx).map(Number).filter((n) => n >= 1).sort((x, y) => x - y);
@@ -1414,6 +1440,8 @@ async function selfTest(openai: any, body: any, today: string) {
     months_total: r.months_total,
     months_with_headers: monthsWritten(planText),
     reminder_promise_lines: promisesIn(planText),
+    week_date_lines: dateLinesIn(planText, true),
+    week_headings: weekHeadingsIn(planText),
     referral_lines: referralsIn([...(extra?.turns || []).map((t: any) => t?.message || ''), planText].join('\n')),
     plan_start: planText.slice(0, 1200),
     plan_end: planText.slice(-600),
@@ -1521,6 +1549,9 @@ async function selfTest(openai: any, body: any, today: string) {
     const { conversation_history: _h, ...goalShown } = goal;
     return {
       ...base, seconds: seconds(), steps_before: steps.length, turns, approved: r.action === 'edit_approved', done: false,
+      // In what the planner wrote in this change (both answers, whole text).
+      date_lines: msgs.slice(convo.length + 1).filter((m: any) => m.role === 'assistant').flatMap((m: any) => dateLinesIn(m.content)),
+      week_headings: msgs.slice(convo.length + 1).filter((m: any) => m.role === 'assistant').flatMap((m: any) => weekHeadingsIn(m.content)),
       next: { selftest: true, stage: 'edit_apply', call: call + 1, messages: msgs, goal: goalShown, tz: body?.tz || null },
     };
   }
