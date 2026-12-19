@@ -1521,6 +1521,9 @@ async function selfTest(openai: any, body: any, today: string) {
       months_after: [...new Set(newSteps.map(monthOf).filter((n: number) => n > 0))].sort((a: any, b: any) => a - b),
       goal_updates: otherUpdates,
       month_titles_changed: Object.keys(goalUpdates?.month_titles || {}).length,
+      // Every step it would save, by week and name (Dec 18 2026: an edit of a
+      // 4-week plan came back as 5 steps and nothing here showed which).
+      steps: newSteps.map((s: any) => ({ phase: String(s?.phase || ''), title: String(s?.title || '').slice(0, 100), is_daily_habit: s?.is_daily_habit === true })),
       month2_steps: newSteps.filter((s: any) => monthOf(s) === 2).map((s: any) => ({ title: s.title, description: String(s.description || '').slice(0, 300) })),
     };
   }
