@@ -1,4 +1,5 @@
 // Dec 18 2026: a limit per person, 2 new plans a week and 20 planner messages a day (shared/plannerLimit.ts; Anna's numbers).
+// Re-saved Dec 18 2026 (night) so the bundled shared/testBudget.ts is picked up: a self-test request is booked at 11 cents (it was 6).
 // Dec 18 2026: a changed plan keeps one step per week; its "Repeating habit" line is no longer saved as an extra first step (extractEdit).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 6 2026 (night) so the bundled shared/aiCost.ts is picked up: AI token counts per feature (counting only, nothing else changes).
@@ -1607,7 +1608,8 @@ async function aiHandledRequest(req: Request) {
     if (body?.selftest === true) {
       if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
       // The daily cap on test spending (shared/testBudget.ts; Nov 20 2026):
-      // each self-test request is one model call.
+      // each self-test request is booked as one call of the 'goal' price (a
+      // request really makes one to three model calls; the price covers that).
       // { ai_provider: "openai" | "claude" }: which AI answers this self-test,
       // the way parseTask's test chooses (Dec 18 2026: everyone but Anna's two
       // accounts gets OpenAI, so a self-test run from her account never tried

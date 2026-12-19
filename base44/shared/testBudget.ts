@@ -60,7 +60,11 @@ export const TEST_CENTS: Record<string, number> = {
   planner: 14,  // cronSmartTaskNudge: one look (a preview that asks the model, or "re-plan now")
   steps: 0.5,   // checkSubtasks
   tracker: 1.5, // the look at a Parking Lot idea (captureText judge_test): about 1,000 tokens in, 40 out
-  goal: 6,      // goalPlannerChat self-test: one model call per request
+  // 11 since Dec 18 2026 (it was 6, as one model call per request): a request
+  // really makes one to three calls. 7 requests that night (a 4-week plan on
+  // gpt-6-astra: chat, extract, feedback, edit, edit_apply three times) came to
+  // 72.6 cents in the app's own count, 10.4 each, while the cap booked 42.
+  goal: 11,     // goalPlannerChat self-test: one request (one stage)
 };
 
 const ZONE = 'America/Chicago';
