@@ -282,7 +282,7 @@ app, which never closed goals itself).
 a thin bar, tap → the goal; "+N more" → My Goals. "No steps yet" / "All N steps done" / "Starts
 Nov 3 · …" when those apply.
 
-**Who sees it.** `src/components/goals/goalsAccess.js` → `goalsEnabled(user)`: everyone since Dec 18 2026 (only s2kap2chick until then)
+**Who sees it.** `src/components/goals/goalsAccess.js` → `goalsEnabled(user)`: everyone since Dec 18 2026 (only s2kap2chick until then); NOT in the iPhone app's pages for now (`GOALS_IN_APP`, Dec 19 2026: RULES.md section 5, "Goals is not in the iPhone app yet")
 (the menu item, the three pages — anyone else is sent Home — the Home card and the sync). The backend
 functions only require a signed-in user, so opening Goals up is the one line in that file.
 

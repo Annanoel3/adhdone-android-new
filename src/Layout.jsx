@@ -92,7 +92,7 @@ import useNewBadges from "@/hooks/useNewBadges";
 import HomeSecretLink from "./components/home/HomeSecretLink";
 import TaskCaptureProcessor from "./components/shared/TaskCaptureProcessor";
 import GoalStepSync from "./components/goals/GoalStepSync";
-import { goalsEnabled } from "./components/goals/goalsAccess";
+import { goalsEnabled, GOALS_IN_APP } from "./components/goals/goalsAccess";
 import { AppDialogHost } from "@/components/ui/alert-dialog";
 import UsageTracker from "./components/shared/UsageTracker";
 import { base44 } from "@/api/base44Client";
@@ -788,8 +788,9 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
         // the decision maker"): 6 people opened it, none used it. The page is
         // kept; /DecisionMaker still opens it. Places moved into Settings the
         // same day (/settings?section=places; /Places redirects there).
-        // Goals (GOALS_PORT.md): only for the accounts goalsAccess.js lets in.
-        ...(goalsEnabled(user) ? [{ title: "Goals", url: createPageUrl("Goals"), icon: Target }] : []),
+        // Goals (GOALS_PORT.md): only for the accounts goalsAccess.js lets in,
+        // and not in the iPhone app's pages for now (GOALS_IN_APP).
+        ...(GOALS_IN_APP && goalsEnabled(user) ? [{ title: "Goals", url: createPageUrl("Goals"), icon: Target }] : []),
       ],
     },
     {
@@ -1429,8 +1430,9 @@ function LayoutContent({ children, currentPageName, user, authCheckComplete }) {
         {/* "Saved to your Parking Lot" with "Make it a task" (see IdeaSavedNotice). */}
         <IdeaSavedNotice theme={theme} specialMode={specialMode} />
         <TaskCaptureProcessor userEmail={user?.email} />
-        {/* Keeps each active goal's current step on the task list (GOALS_PORT.md). */}
-        <GoalStepSync user={user} />
+        {/* Keeps each active goal's current step on the task list (GOALS_PORT.md).
+            Not in the iPhone app's pages for now (goalsAccess.js, GOALS_IN_APP). */}
+        {GOALS_IN_APP && <GoalStepSync user={user} />}
         <AppDialogHost />
         <UsageTracker user={user} />
         {/* iPhone only: permission before anything goes to OpenAI (App Store

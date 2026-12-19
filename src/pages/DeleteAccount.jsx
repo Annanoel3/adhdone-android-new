@@ -8,6 +8,7 @@ import { base44 } from "@/api/base44Client";
 import DeletionRequestButton from "@/components/shared/DeletionRequestButton";
 import { isIPhoneApp } from "@/lib/phonePlatform";
 import { clearSavedLists } from "@/lib/fastOpen";
+import { GOALS_IN_APP } from "@/components/goals/goalsAccess";
 
 export default function DeleteAccount() {
   const navigate = useNavigate();
@@ -411,6 +412,10 @@ export default function DeleteAccount() {
                   </p>
                 </div>
 
+                {/* Not named in the iPhone app while Goals isn't in it
+                    (goalsAccess.js, GOALS_IN_APP). Deleting an account still
+                    deletes any goals made on the website or Android. */}
+                {GOALS_IN_APP && (
                 <div className={`p-4 rounded-lg border ${
                   theme === 'dark' 
                     ? 'bg-gray-900/50 border-gray-700' 
@@ -427,6 +432,7 @@ export default function DeleteAccount() {
                     Every goal you've planned and its steps, including step notes, photos, habit check-ins, and your conversations with the goal planner.
                   </p>
                 </div>
+                )}
 
                 <div className={`p-4 rounded-lg border ${
                   theme === 'dark' 

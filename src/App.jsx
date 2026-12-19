@@ -36,6 +36,7 @@ import Places from '@/pages/Places';
 import Goals from '@/pages/Goals';
 import Planner from '@/pages/Planner';
 import GoalDetail from '@/pages/GoalDetail';
+import { GOALS_IN_APP } from '@/components/goals/goalsAccess';
 // The Notes page lives in the old InstallInstructions file (new files can't be
 // added from the code editor); it opens at /Notes.
 import NotesPage from '@/pages/InstallInstructions';
@@ -152,10 +153,15 @@ const AuthenticatedApp = () => {
         <Route path="/Diary" element={<LayoutWrapper currentPageName="Diary"><Diary /></LayoutWrapper>} />
         <Route path="/Places" element={<LayoutWrapper currentPageName="Places"><Places /></LayoutWrapper>} />
         <Route path="/Notes" element={<LayoutWrapper currentPageName="Notes"><NotesPage /></LayoutWrapper>} />
-        {/* Goals (GOALS_PORT.md): each page sends an account Goals isn't open to back Home (goalsAccess.js). */}
-        <Route path="/Goals" element={<LayoutWrapper currentPageName="Goals"><Goals /></LayoutWrapper>} />
-        <Route path="/Planner" element={<LayoutWrapper currentPageName="Planner"><Planner /></LayoutWrapper>} />
-        <Route path="/goal/:id" element={<LayoutWrapper currentPageName="GoalDetail"><GoalDetail /></LayoutWrapper>} />
+        {/* Goals (GOALS_PORT.md): each page sends an account Goals isn't open to back Home (goalsAccess.js).
+            The iPhone app's pages are built without Goals for now (goalsAccess.js, GOALS_IN_APP): there
+            the three addresses just go Home. */}
+        {GOALS_IN_APP && <Route path="/Goals" element={<LayoutWrapper currentPageName="Goals"><Goals /></LayoutWrapper>} />}
+        {GOALS_IN_APP && <Route path="/Planner" element={<LayoutWrapper currentPageName="Planner"><Planner /></LayoutWrapper>} />}
+        {GOALS_IN_APP && <Route path="/goal/:id" element={<LayoutWrapper currentPageName="GoalDetail"><GoalDetail /></LayoutWrapper>} />}
+        {!GOALS_IN_APP && <Route path="/Goals" element={<Navigate to="/Home" replace />} />}
+        {!GOALS_IN_APP && <Route path="/Planner" element={<Navigate to="/Home" replace />} />}
+        {!GOALS_IN_APP && <Route path="/goal/:id" element={<Navigate to="/Home" replace />} />}
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>

@@ -5,6 +5,7 @@ import { ArrowLeft, Mail, AlertTriangle, Database, Shield, Clock } from "lucide-
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import DeletionRequestButton from "@/components/shared/DeletionRequestButton";
+import { GOALS_IN_APP } from "@/components/goals/goalsAccess";
 
 export default function DeleteData() {
   const navigate = useNavigate();
@@ -247,6 +248,9 @@ export default function DeleteData() {
                   </p>
                 </div>
 
+                {/* Not named in the iPhone app while Goals isn't in it
+                    (goalsAccess.js, GOALS_IN_APP). */}
+                {GOALS_IN_APP && (
                 <div className={`p-4 rounded-lg border ${
                   theme === 'dark' 
                     ? 'bg-gray-900/50 border-gray-700' 
@@ -263,6 +267,7 @@ export default function DeleteData() {
                     Your goals and their steps, including step notes, photos, habit check-ins, and your conversations with the goal planner. You can delete all goals or specific ones.
                   </p>
                 </div>
+                )}
 
                 <div className={`p-4 rounded-lg border ${
                   theme === 'dark' 

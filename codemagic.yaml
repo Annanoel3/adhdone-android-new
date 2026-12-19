@@ -91,6 +91,10 @@ workflows:
           OWNER=$(grep -o "'[^']*@[^']*'" src/lib/ownerTools.js | head -1 | tr -d "'")
           test -n "$OWNER"
           if grep -rqF "$OWNER" dist; then echo "Owner-only tools are still in the pages"; exit 1; fi
+          # No Goals in the iPhone app for now (src/components/goals/goalsAccess.js,
+          # GOALS_IN_APP): the planner's server call and the Goals pages' own
+          # words must be nowhere in the pages, or the build stops.
+          if grep -rqE "goalPlannerChat|GoalPlannerDraft|Goals is new|goals_new_seen" dist; then echo "Goals is still in the pages"; exit 1; fi
           echo "Pages built: $(du -sh dist | cut -f1)"
       - name: Sync Capacitor (iOS)
         script: |
