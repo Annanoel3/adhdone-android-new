@@ -1,4 +1,5 @@
 // Dec 18 2026: a limit per person, 2 new plans a week and 20 planner messages a day (shared/plannerLimit.ts; Anna's numbers).
+// Dec 18 2026: a changed plan keeps one step per week; its "Repeating habit" line is no longer saved as an extra first step (extractEdit).
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Re-saved Nov 6 2026 (night) so the bundled shared/aiCost.ts is picked up: AI token counts per feature (counting only, nothing else changes).
 // Goals planner (ported Oct 31 2026 from Anna's Goals app, function of the
@@ -1142,7 +1143,8 @@ CRITICAL RULES:
 3. FOR READING GOALS: If the planner mentioned specific chapter ranges (e.g. "Ch 1-15"), include those exact ranges in the step titles/descriptions. Do NOT use vague percentages when a chapter count is available.
 4. The output completely replaces all existing steps, so be exhaustive.
 5. CAPTURE FULL DETAIL PER STEP: each step's "description" must include the full substance of that week — the concrete action, what to focus on, the reflection/thinking prompts, and the activities — never a one-liner like "Read chapters 1-5". Populate "success_criteria" with 2–4 concrete done-checks and "tips_and_guidance" with a short helpful note, drawn from the plan (do not invent unrelated facts).
-6. MONTH TITLES (if changed): include "month_titles" in goal_updates with real, specific titles (not placeholders).`,
+6. MONTH TITLES (if changed): include "month_titles" in goal_updates with real, specific titles (not placeholders).
+7. ONE STEP PER WEEK: every step is one week of the plan, and its "phase" names both the month and the week ("Month X, Week Y"). A line about a repeating or daily habit (for example a "Repeating habit:" line) is NOT a step: never list it as one.`,
       },
       {
         role: 'user',
@@ -1183,7 +1185,19 @@ Extract every single step. If the planner listed 48 steps, return all 48.`,
   }
   if (otherUpdates.target_date && !/^\d{4}-\d{2}-\d{2}$/.test(otherUpdates.target_date)) delete otherUpdates.target_date;
 
-  const newSteps = Array.isArray(extracted.new_steps) ? extracted.new_steps : [];
+  // A step is one week of the plan. On gpt-6-astra a changed 4-week plan came
+  // back as 5 steps: its "Repeating habit" line was listed as a step of its
+  // own, phase "Month 1" with no week, and sorted ahead of Week 1 (owner
+  // self-test, Dec 18 2026). Saved, it would have been the goal's first step
+  // and the task on the list. A new plan never had this: its steps are read
+  // from the weeks by code (extractPlan). So a listed step that names no
+  // month-and-week is left out; when none of them names one, the list is
+  // kept as it came (as before).
+  const listed: any[] = Array.isArray(extracted.new_steps) ? extracted.new_steps : [];
+  const weekly = listed.filter((st: any) => stepMonth(st) > 0 && stepWeek(st) > 0);
+  const newSteps = weekly.length > 0 ? weekly : listed;
+  const leftOut = weekly.length > 0 ? listed.filter((st: any) => !weekly.includes(st)) : [];
+  if (leftOut.length > 0) console.log(`[goalPlannerChat] changed plan: ${leftOut.length} listed step(s) that are not a week of the plan left out`);
   newSteps.sort((a: any, b: any) => {
     const aMonth = parseInt(a.phase?.match(/Month (\d+)/i)?.[1] || 0);
     const bMonth = parseInt(b.phase?.match(/Month (\d+)/i)?.[1] || 0);
@@ -1192,7 +1206,7 @@ Extract every single step. If the planner listed 48 steps, return all 48.`,
     const bWeek = parseInt(b.phase?.match(/Week (\d+)/i)?.[1] || 0);
     return aWeek - bWeek;
   });
-  return { goalUpdates, otherUpdates, newSteps };
+  return { goalUpdates, otherUpdates, newSteps, leftOut };
 }
 
 // ── STEP FEEDBACK: "How did it go?" adjusts the weeks ahead ───────────────────
@@ -1512,7 +1526,7 @@ async function selfTest(openai: any, body: any, today: string) {
   if (stage === 'edit_apply') {
     const convo = cleanMessages(body?.messages);
     if (convo.length === 0) return { error: 'messages are required' };
-    const { goalUpdates, otherUpdates, newSteps } = await extractEdit(openai, convo, body?.goal || {}, today);
+    const { goalUpdates, otherUpdates, newSteps, leftOut } = await extractEdit(openai, convo, body?.goal || {}, today);
     const monthOf = (s: any) => parseInt(String(s?.phase || '').match(/Month\s+(\d+)/i)?.[1] || '0', 10);
     return {
       ...base, seconds: seconds(), done: true,
@@ -1524,6 +1538,8 @@ async function selfTest(openai: any, body: any, today: string) {
       // Every step it would save, by week and name (Dec 18 2026: an edit of a
       // 4-week plan came back as 5 steps and nothing here showed which).
       steps: newSteps.map((s: any) => ({ phase: String(s?.phase || ''), title: String(s?.title || '').slice(0, 100), is_daily_habit: s?.is_daily_habit === true })),
+      // What the model listed that is not a week of the plan (never saved).
+      left_out_not_a_week: leftOut.map((s: any) => ({ phase: String(s?.phase || ''), title: String(s?.title || '').slice(0, 100) })),
       month2_steps: newSteps.filter((s: any) => monthOf(s) === 2).map((s: any) => ({ title: s.title, description: String(s.description || '').slice(0, 300) })),
     };
   }
