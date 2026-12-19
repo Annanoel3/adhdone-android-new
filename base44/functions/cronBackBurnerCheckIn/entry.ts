@@ -1,3 +1,4 @@
+// Dec 18 2026: leftover steps of finished tasks no longer count as something on the list (the come-back for an empty list reaches those people).
 // Nov 27 2026: PUSHES BACK. A phone that signed itself up for pushes again after OneSignal's "not subscribed" is reachable for the come-back too, app opened or not.
 // Re-saved Nov 25 2026 (night) so the bundled shared/claudeAi.ts and shared/aiCost.ts are picked up: Claude for everyone is ready and held off until the app's disclosures name Anthropic (CLAUDE_JOBS_LIVE, CLAUDE_EVERYONE), and when the Claude credit runs out calls go straight to OpenAI (CREDITS GONE). Nothing else in this file changes.
 // Nov 18 2026 (night): come-backs cut to ONE per time away (Anna: "our come back stuff is annoying. Come backs should be much more limited", then "Cut to 2": one evening message the first night they skip, one come-back). Day 7 and day 14 ("Last one from us, promise") are gone, for an empty list and for a list paused after a week away alike. A new one only once they have actually used the app since the last (shared/usedApp.ts), not just opened it. For someone with things still on their list the come-back names their most important open task. What the numbers said, Oct 30 to Nov 18, real users: 22 come-backs to 10 people, 2 opens, 0 tasks added; one open was 6 seconds, then the app was removed.
@@ -242,6 +243,17 @@ Deno.serve(aiServe(async (req) => {
       const ownOpen: Record<string, any[]> = {};
       for (const t of allTasks) {
         if (t?.status !== 'active') continue;
+        // A step is never something open by itself (Anna, Dec 18 2026:
+        // "let's close the gap on accounts like [one person's] that should
+        // still get comebacks"). Finishing a task leaves its steps "active",
+        // and Smart Reminders never mentions a step (isSmartNudgeTask), so
+        // someone whose only open rows were leftover steps of finished tasks
+        // counted as having a list here, waited for an away-pause that Smart
+        // Reminders never gives them, and heard nothing: one person finished
+        // their last tasks Dec 7 with 9 steps left over from Nov 25 and got no
+        // come-back. Their list is empty; they get the one for an empty list.
+        // A step whose task is still open changes nothing: that task counts.
+        if (t.parent_task_id) continue;
         const who = [t.created_by, t.notification_recipient_email].filter(Boolean).map((x: any) => String(x).toLowerCase());
         if (isBirthday(t)) { for (const w of who) birthdaysOnly.add(w); continue; }
         for (const w of who) openFor.add(w);
