@@ -79,6 +79,7 @@ The Swift compiles: GitHub's compile check passed on the final change and on eac
 2:58 PM CST. The commit pages themselves show no comment, so read the Actions page).
 
 NOTE Dec 18 2026 (after build 11): the chimes, the four how-to videos and the month GIFs moved from Anna's free Supabase project to Base44's file storage (RULES.md section 5). Build 11's pages still name the Supabase addresses, which work while that project runs. Make the next build before anything goes to App Review so the app no longer depends on it.
+NOTE Dec 18 2026 (night): Goals opened to everyone on the website and on Android (RULES.md section 5). Build 11's own pages still carry the old gate (her account only), so an iPhone shows Goals to everyone from the next build.
 
 BUILT BY CODEMAGIC Dec 18 2026: build 11 (1.3.20), commit 6ada794. "Build the pages" and "Sync
 Capacitor (iOS)" passed with their own checks (the real first page and its script are there, and
